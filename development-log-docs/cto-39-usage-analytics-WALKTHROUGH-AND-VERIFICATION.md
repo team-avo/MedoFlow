@@ -482,3 +482,172 @@ Then, in the app:
 | No PHI in any body                      | none                                          |        |
 | `/platform/usage` loads, CSV downloads  | yes                                           |        |
 | Owner account opening `/platform/usage` | redirected away (platform admins only)        |        |
+
+## 10. After deployment: setup on the hosted dev environment
+
+Merged in PR #26 (`b7bfc50`, 2026-11-17), now on `development` at `9650395`. There is no migration: events live in PostHog only. Without `POSTHOG_API_KEY` the feature is off and nothing is sent, so a fresh deploy changes nothing until you do the steps below. Values marked **Check** live in a dashboard and can't be read from the repository.
+
+### 10.1 Confirm the release is live
+
+```zsh
+curl -s https://medoflow-backend-6pd5.onrender.com/api/v1/health
+#   → "success":true … "commit":"<sha>": 9650395 or later
+```
+
+Before the setup, the Render log at boot has the warning `POSTHOG_API_KEY is not set: usage analytics (CTO-39) is off`.
+
+### 10.2 PostHog (once)
+
+Follow §6 steps 1 to 5, in short:
+
+1. Sign up at <https://us.posthog.com/signup> on **US Cloud**. Create a project "MedoFlow demo".
+2. Project settings: **Discard client IP data ON**; autocapture, session replay, heatmaps and surveys **OFF**. Organisation: **PostHog AI OFF**; don't use the managed reverse proxy.
+3. Copy the **Project API key** (`phc_…`) and the numeric **Project ID**.
+4. Create a **Personal API key** scoped to that project only, with only **Query: Read** (`phx_…`).
+5. Generate the salt and keep it in your password manager (changing it later splits staff history):
+
+   ```zsh
+   openssl rand -hex 32
+   ```
+
+6. **Billing:** set a limit or alert at the free 1M events a month.
+
+### 10.3 Render environment (Render → medoflow-backend → Environment)
+
+| Key                                | Value                                      | Notes                                                                  |
+| ---------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------- |
+| `POSTHOG_API_KEY`                  | `phc_…` (secret)                           | turns sending on                                                       |
+| `USAGE_ANALYTICS_SALT`             | the 64-hex value from 10.2 step 5 (secret) | boot is fatal if it is shorter than 32 characters while the key is set |
+| `USAGE_ANALYTICS_POLICY`           | `no-phi` (already in `render.yaml`)        | production won't send without it                                       |
+| `USAGE_ANALYTICS_ENV`              | `demo` (already in `render.yaml`)          | every event and every `/platform/usage` query is filtered on it        |
+| `POSTHOG_PROJECT_ID`               | the numeric project id                     | needed by `/platform/usage` and the CSV                                |
+| `POSTHOG_PERSONAL_API_KEY`         | `phx_…` (secret)                           | read-only key for the Query API                                        |
+| `POSTHOG_HOST`, `POSTHOG_APP_HOST` | leave unset                                | default to US Cloud; set only for EU or self-hosting                   |
+
+Save; Render redeploys. In the new boot log:
+
+- the `POSTHOG_API_KEY is not set …` line is gone;
+- no `FATAL` line mentions `USAGE_ANALYTICS_*`;
+- about a minute after boot, `[Cron] Usage analytics: refreshed <n> clinic groups.` (the daily clinic-group sync).
+
+### 10.4 Database seed
+
+The guide uses the seeded **Demo Clinic** and the `@medoflow.test` accounts (password `test1234`). If the database was reset, run the idempotent seed (database shell from 11.1):
+
+```zsh
+cd backend && DATABASE_URL="$NEW_OWNER_URL" corepack pnpm exec prisma db seed && cd ..
+#   → "Seed complete: tenant: Demo Tenant / clinic: Demo Clinic" and the 5 logins
+```
+
+For the scribe steps, Render must also have `AI_SCRIBE_DEMO_ENABLED=true` (it isn't in `render.yaml`; unset means off in production). Without it, skip 11.5 and the scribe rows.
+
+## 11. Manual test guide on the deployed dev environment
+
+The goal: real actions in the hosted app produce `feature_used` events in PostHog with **no names, e-mails, phone numbers or notes**, and `/platform/usage` shows them.
+
+### 11.1 Before you start
+
+| What                      | Value                                                                                                                                                                                            |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| App                       | `https://medoflow.pages.dev` (or the Workers address in Render's `FRONTEND_URL`)                                                                                                                 |
+| API                       | `https://medoflow-backend-6pd5.onrender.com/api/v1`                                                                                                                                              |
+| Accounts (all `test1234`) | `platform@medoflow.test` (platform admin), `admin@medoflow.test` (Demo Clinic owner), `frontdesk@medoflow.test`, `doctor@medoflow.test` (Dr. Evelyn Chen), `patient@medoflow.test` (Anika Patel) |
+| PostHog                   | **Activity → Live events**, filter `env = demo`                                                                                                                                                  |
+
+Optional read-only database shell (Docker Desktop running):
+
+```zsh
+printf 'Aiven owner URL: '; read -rs NEW_OWNER_URL; echo; export NEW_OWNER_URL
+psql_() { docker run --rm -i postgres:17 psql "$NEW_OWNER_URL" "$@"; }
+```
+
+Events are batched: allow up to about 10 seconds before they appear in Live events.
+
+### 11.2 Sign-ins
+
+1. In a private window, sign in as `frontdesk@medoflow.test`.
+2. In another, sign in as `patient@medoflow.test`.
+3. Try a wrong password once for `frontdesk@medoflow.test`.
+
+**Expect in Live events:**
+
+- two `feature_used` events with `feature = auth.login`: one with `role = FRONT_DESK` and a `u_<32 hex>` distinct id, one with `role = PATIENT` and distinct id `clinic_<clinic id>_patients`;
+- **nothing** for the failed sign-in;
+- properties limited to the allow-list (`feature`, `area`, `role`, `clinic_id`, `tenant_id`, `plan`, `env`, plus the SDK's `$lib`, `$lib_version`, `$is_server`, `$geoip_disable`). Open one event and check there is no e-mail anywhere.
+
+### 11.3 A walk-in booking and its completion
+
+1. Sign in as `admin@medoflow.test` → **Appointments** → **New appointment**.
+2. **New patient**: name `Test Walkin`, phone `555-0100` (made-up), leave the invite ticked. **Service:** Follow-up Visit. **Clinician:** Dr. Evelyn Chen. **Walk-in, now**. **Booked by:** Walk-in. **Visit type:** In person. **Book appointment**.
+3. Mark it completed (terminal, owner token):
+
+   ```zsh
+   API=https://medoflow-backend-6pd5.onrender.com/api/v1; CL="X-MedoFlow-Client: web"
+   P() { node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const d=JSON.parse(s);console.log($1)})" }
+   AT=$(curl -s -H "$CL" -H 'content-type: application/json' -d '{"email":"admin@medoflow.test","password":"test1234"}' $API/auth/login | P 'd.data.accessToken')
+   APT=$(curl -s -H "$CL" -H "authorization: Bearer $AT" $API/appointments/clinic | P "d.data.appointments.find(a => a.patient && a.patient.name === 'Test Walkin').id")
+   curl -s -o /dev/null -w '%{http_code}\n' -X PUT -H "$CL" -H "authorization: Bearer $AT" -H 'content-type: application/json' -d '{"status":"COMPLETED"}' $API/appointments/$APT/status
+   #   → 200
+   ```
+
+   You can also take the id from the appointment's **View Details** URL (`/dashboard/provider/appointments/<id>`).
+
+**Expect:**
+
+- `appointment.created` with `source = WALK_IN`, `mode = IN_PERSON`, `role = SUPER_ADMIN`, `plan = FREE`;
+- `patient.created`;
+- `appointment.completed`;
+- none of them contains `Test Walkin`, the phone number, or the patient's id.
+
+### 11.4 Start scribe from a list (source tracking)
+
+1. As `admin@medoflow.test`, book another walk-in for **Anika Patel** (**Find an existing patient**) with **Dr. Evelyn Chen**, **Walk-in, now**, **In person**.
+2. Sign in as `doctor@medoflow.test` → **Appointments** → that row → **Start scribe**.
+3. The room shows **Ask for consent to record** → **The patient agreed**. Allow the microphone; recording starts. Click **Stop recording** after a few seconds.
+
+**Expect:** `consult.consent` and `scribe.recording_started` with `source = appointments_list`. Starting from the Command Center or the provider dashboard instead gives `source = command_center`.
+
+### 11.5 A full scribe run (needs `AI_SCRIBE_DEMO_ENABLED=true`)
+
+1. As `admin@medoflow.test`, book a third walk-in for Anika with Dr. Evelyn Chen.
+2. As `doctor@medoflow.test` → **Appointments** → that row → **View Details** → **Enter Consultation Room** → **Demo: simulate conversation**.
+3. If **Detected products** appears, tick **I confirm these products for this patient**. Click **Approve & send**.
+
+**Expect:** `scribe.session_started`, `scribe.draft_generated`, `scribe.approved` (`sent_to_patient`, `count`) and `consult.visit_finalized`. Open each one: no transcript text, no patient id, no name.
+
+### 11.6 The Usage page
+
+1. Sign in as `platform@medoflow.test` → top nav **Usage** (`/platform/usage`).
+2. Expect:
+   - the tiles **Active clinics**, **Features in use**, **Usage events** and **Scribe adoption**;
+   - **Features by reach**, with the features from 11.2 to 11.5 near the top;
+   - **Least used**, mostly **Not used** on a fresh demo database.
+3. Switch the time range; the page reloads the data. Results are cached for 5 minutes, so wait or switch range if a new event doesn't show yet.
+4. **Export CSV** downloads `medoflow-feature-usage-30d.csv`: a header, then one row per clinic × feature.
+5. Sign in as `admin@medoflow.test` and open `/platform/usage`: you are sent away (platform admins only).
+
+**Database:** the export is audited, with ids only:
+
+```zsh
+psql_ -c "select action, \"clinicId\", \"newValue\", \"createdAt\" from \"AuditLog\" where action = 'USAGE_EXPORTED' order by \"createdAt\" desc limit 3;"
+#   → one row per export, clinicId empty, newValue {"days": 30}
+```
+
+### 11.7 Before the read keys are set
+
+If only `POSTHOG_API_KEY` and the salt are set (no `POSTHOG_PROJECT_ID` / `POSTHOG_PERSONAL_API_KEY`), events still flow to PostHog, but `/platform/usage` says **Usage analytics is not connected yet**, with **Export CSV** disabled. That is expected.
+
+### 11.8 Clean up
+
+The walk-ins stay as normal demo data. To remove them, re-run the database reset and seed, or cancel them from **Appointments**. Usage events stay in PostHog under `env = demo`.
+
+### 11.9 Result sheet
+
+| Check             | Expected                                                                                       | Result |
+| ----------------- | ---------------------------------------------------------------------------------------------- | ------ |
+| 10.3 boot log     | no off-warning, no FATAL, group sync line                                                      |        |
+| 11.2 sign-ins     | `auth.login` per role; staff hashed; patient aggregated; nothing for a failed sign-in          |        |
+| 11.3 walk-in      | `appointment.created` (WALK_IN, IN_PERSON), `patient.created`, `appointment.completed`; no PHI |        |
+| 11.4 Start scribe | `scribe.recording_started`, `source = appointments_list`                                       |        |
+| 11.5 scribe run   | session, draft, approved, visit finalized; no transcript text                                  |        |
+| 11.6 Usage page   | tiles, ranking, CSV, owner refused, `USAGE_EXPORTED` audit row                                 |        |
