@@ -15,6 +15,7 @@
  */
 import prisma from '../config/prisma'
 import { refreshExternalBusy } from './googleCalendar/busy'
+import { removeAllPushedEvents } from './googleCalendar/sync'
 import {
   activeConnection,
   type ConnectionRow,
@@ -39,18 +40,23 @@ export {
 export { CALLBACK_PATH, redirectUri } from './googleCalendar/connection'
 export { setGoogleCalendarApiForTests, GoogleAuthRevokedError } from './googleCalendar/google'
 export { refreshAllExternalBusy } from './googleCalendar/busy'
+export {
+  createGoogleCalendarSyncWorker,
+  enqueueCalendarSync,
+  setGoogleSyncQueueForTests,
+  waitForInlineGoogleSyncJobs,
+} from './googleCalendar/sync'
 
 /**
- * Disconnect. The remote-event cleanup argument is where the outbound sync
- * hooks in: it must delete the events we wrote before the token is revoked,
- * because we write into the doctor's primary calendar and would otherwise
- * leave our rows behind with no way to reach them.
+ * Disconnect, taking back the events we wrote first. That cleanup matters
+ * because we write into the doctor's primary calendar, so leaving them behind
+ * would strand rows we can no longer reach once the token is revoked.
  */
 export const disconnectGoogleCalendar = (
   userId: string,
   clinicId: string,
   actor?: { ipAddress?: string | null; userAgent?: string | null }
-) => disconnect(userId, clinicId, actor)
+) => disconnect(userId, clinicId, actor, removeAllPushedEvents)
 
 /** One doctor's busy windows, on demand (the cron does this on a sweep). */
 export const refreshMyBusy = async (userId: string, clinicId: string) => {

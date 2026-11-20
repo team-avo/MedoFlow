@@ -27,6 +27,7 @@ import {
 
 import * as emailService from './emailService'
 import { isAppointmentOverlapError, slotTakenError } from '../utils/bookingConflict'
+import { enqueueCalendarSync } from './googleCalendar/sync'
 
 const ZERO = new Prisma.Decimal(0)
 
@@ -740,6 +741,14 @@ export const createAppointment = async (
           selfBooked ? { clinicId, userId: null, role: 'PATIENT' } : { clinicId }
         )
       }
+      // CTO-37: show the time on the provider's Google Calendar. Queued and
+      // non-throwing, so Google can never fail a booking.
+      enqueueCalendarSync({
+        kind: 'upsert',
+        appointmentId: appointment.id,
+        clinicId,
+        userId: performedById ?? null,
+      })
       return { appointment, clientSecret }
     })
 }
@@ -1089,6 +1098,14 @@ export const cancelAppointment = async (
     // Best-effort: do not fail cancellation if waitlist offer fails
   }
 
+  // CTO-37: take the time back off the provider's Google Calendar.
+  enqueueCalendarSync({
+    kind: 'delete',
+    appointmentId: appointment.id,
+    clinicId: appointment.clinicId,
+    userId: performedById ?? null,
+  })
+
   return {
     appointment: updated,
     lateCancellation: withinWindow,
@@ -1209,6 +1226,21 @@ export const rescheduleAppointment = async (
       performedById,
     })
   }
+  // CTO-37: the old slot comes off the calendar and the new one goes on. Two
+  // jobs rather than one move, so a half-done sync still converges.
+  enqueueCalendarSync({
+    kind: 'delete',
+    appointmentId: oldAppointmentId,
+    clinicId: oldAppointment.clinicId,
+    userId: performedById ?? null,
+  })
+  enqueueCalendarSync({
+    kind: 'upsert',
+    appointmentId: newAppointment.id,
+    clinicId: oldAppointment.clinicId,
+    userId: performedById ?? null,
+  })
+
   return {
     oldAppointment: updatedOld,
     newAppointment,
@@ -1568,6 +1600,19 @@ export const updateAppointmentStatus = async (
     appointment.status !== AppointmentStatus.CANCELLED
   ) {
     await packageUsageService.releasePackageSession(id)
+  }
+
+  // CTO-37: this is the second cancellation route (it sends no e-mail and makes
+  // no waitlist offer), so the calendar has to be kept in step here too or a
+  // cancellation made from the dashboard would linger on the doctor's calendar.
+  if (appointment.status !== status) {
+    const gone = status === AppointmentStatus.CANCELLED || status === AppointmentStatus.NO_SHOW
+    enqueueCalendarSync({
+      kind: gone ? 'delete' : 'upsert',
+      appointmentId: id,
+      clinicId: appointment.clinicId,
+      userId: performedById ?? null,
+    })
   }
 
   return updated

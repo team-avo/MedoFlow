@@ -94,33 +94,43 @@ export const refreshExternalBusy = async (connection: ConnectionRow): Promise<nu
 
   const keep = dropOwnAppointments(intervals, appointments)
 
-  // Window replace: one delete plus one insert, so a refresh is idempotent and
-  // a window that disappeared at Google stops blocking immediately. No audit
-  // row per event; this is derived data, and 50 rows would swamp the log.
-  await prisma.$transaction([
-    prisma.googleCalendarEvent.deleteMany({
-      where: {
-        connectionId: connection.id,
-        clinicId: connection.clinicId,
-        source: 'INBOUND_BUSY',
-      },
-    }),
-    prisma.googleCalendarEvent.createMany({
-      data: keep.map((i, index) => ({
-        connectionId: connection.id,
-        clinicId: connection.clinicId,
-        providerId: provider.id,
-        // freebusy has no event ids; the window plus an index is stable enough
-        // for the unique key and is replaced wholesale on every refresh.
-        googleEventId: `busy:${i.start.getTime()}-${i.end.getTime()}-${index}`,
-        source: 'INBOUND_BUSY',
-        summary: null,
-        startTime: i.start,
-        endTime: i.end,
-        status: 'confirmed',
-      })),
-    }),
-  ])
+  // Window replace: delete then insert, so a refresh is idempotent and a
+  // window that disappeared at Google stops blocking immediately. No audit row
+  // per event; this is derived data, and 50 rows would swamp the log.
+  //
+  // The insert is skipped when there is nothing busy. An empty createMany
+  // carries no clinicId for the tenant guard to check, so it is refused, and
+  // sharing a transaction with the delete would roll the delete back as well,
+  // leaving a stale window blocking a slot that Google says is free.
+  const clearStale = prisma.googleCalendarEvent.deleteMany({
+    where: {
+      connectionId: connection.id,
+      clinicId: connection.clinicId,
+      source: 'INBOUND_BUSY',
+    },
+  })
+  if (keep.length === 0) {
+    await clearStale
+  } else {
+    await prisma.$transaction([
+      clearStale,
+      prisma.googleCalendarEvent.createMany({
+        data: keep.map((i, index) => ({
+          connectionId: connection.id,
+          clinicId: connection.clinicId,
+          providerId: provider.id,
+          // freebusy has no event ids; the window plus an index is stable
+          // enough for the unique key and is replaced on every refresh.
+          googleEventId: `busy:${i.start.getTime()}-${i.end.getTime()}-${index}`,
+          source: 'INBOUND_BUSY',
+          summary: null,
+          startTime: i.start,
+          endTime: i.end,
+          status: 'confirmed',
+        })),
+      }),
+    ])
+  }
 
   await markSynced(connection)
   return keep.length
