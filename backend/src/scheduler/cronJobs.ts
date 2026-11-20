@@ -10,6 +10,7 @@ import { syncClinicGroups } from '../services/usageAnalytics/usageAnalytics'
 import { logError } from '../utils/errorLogger'
 import { withTenantBypass } from '../config/tenantContext'
 import { recheckDomains } from '../site/services/domainService'
+import { refreshAllExternalBusy } from '../services/googleCalendarService'
 
 const INTERVAL_MS = 5 * 60 * 1000
 const MINUTE_MS = 60 * 1000
@@ -78,6 +79,20 @@ export const startCronJobs = (): void => {
     })
   setInterval(() => domainTick(false), INTERVAL_MS)
   setInterval(() => domainTick(true), DAILY_MS)
+
+  // CTO-37: pull connected doctors' Google busy windows so the times they are
+  // committed elsewhere stop being bookable. Cached on purpose: nothing on the
+  // booking path may wait on Google.
+  setInterval(() => {
+    void withTenantBypass('cron:google-busy', async () => {
+      try {
+        const refreshed = await refreshAllExternalBusy()
+        if (refreshed > 0) process.stderr.write(`[Cron] Google calendars synced: ${refreshed}.\n`)
+      } catch (err) {
+        logError(err, { job: 'google-busy-refresh' })
+      }
+    })
+  }, INTERVAL_MS)
 
   // Audit retention (B0.3.6): delete rows older than AUDIT_RETENTION_YEARS
   // (≥ 6). Runs over AUDIT_PURGE_DATABASE_URL; skipped when unset.

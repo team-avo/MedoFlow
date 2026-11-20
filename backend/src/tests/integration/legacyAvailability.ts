@@ -118,12 +118,36 @@ export const legacyGetAvailableSlots = async (
     },
   })
 
+  // CTO-37: kept in step with availabilityService so this stays a faithful
+  // oracle. Without it, any fixture carrying a synced busy window would make
+  // the B1.3 equality assertion fail for the wrong reason.
+  const externalBusy = await prisma.googleCalendarEvent.findMany({
+    where: {
+      providerId,
+      clinicId: provider.clinicId,
+      source: 'INBOUND_BUSY',
+      status: { not: 'cancelled' },
+      startTime: { lt: end.toJSDate() },
+      endTime: { gt: start.toJSDate() },
+    },
+    select: { startTime: true, endTime: true },
+  })
+
   const blockedRanges: BlockedInterval[] = []
 
   for (const apt of appointments) {
     const start = new Date(apt.startTime)
     const end = addMinutes(new Date(apt.endTime), bufferMinutes)
     blockedRanges.push({ start, end })
+  }
+
+  // No buffer, matching availabilityService: the buffer belongs to our own
+  // appointments, not to an outside commitment.
+  for (const busy of externalBusy) {
+    blockedRanges.push({
+      start: new Date(busy.startTime),
+      end: new Date(busy.endTime),
+    })
   }
 
   for (const hold of activeHolds) {

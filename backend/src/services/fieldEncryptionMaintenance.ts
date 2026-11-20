@@ -34,6 +34,7 @@ const HAS_CLINIC_ID = new Set([
   'VoiceCall',
   'RxOrderLine',
   'PatientCommerceProfile',
+  'GoogleCalendarConnection',
 ])
 
 /** Optional scope: only rows of these clinics (staged rollout, tests). */

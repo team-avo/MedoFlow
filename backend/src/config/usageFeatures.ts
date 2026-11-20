@@ -309,7 +309,18 @@ export const USAGE_FEATURES = [
   },
   { key: 'onboarding.brand_saved', area: 'onboarding', label: 'Brand saved' },
   { key: 'onboarding.npi_lookup', area: 'onboarding', label: 'NPI registry lookup' },
-  { key: 'calendar.google_connected', area: 'onboarding', label: 'Google Calendar connected' },
+  {
+    key: 'calendar.google_connected',
+    area: 'onboarding',
+    label: 'Google Calendar connected',
+    auditActions: ['GOOGLE_CALENDAR_CONNECTED'],
+  },
+  {
+    key: 'calendar.google_disconnected',
+    area: 'onboarding',
+    label: 'Google Calendar disconnected',
+    auditActions: ['GOOGLE_CALENDAR_DISCONNECTED'],
+  },
 
   // ── Staff and sign-in ──
   { key: 'auth.login', area: 'staff', label: 'Signed in' },

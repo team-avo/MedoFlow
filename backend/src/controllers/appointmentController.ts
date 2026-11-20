@@ -206,15 +206,11 @@ export const getById = asyncHandler(
       err.statusCode = 404
       throw err
     }
-    const event = await prisma.googleCalendarEvent.findFirst({
-      where: { appointmentId: id, clinicId: appointment.clinicId },
-      select: { meetLink: true },
-    })
-    const payload = {
-      ...appointment,
-      meetLink: event?.meetLink ?? null,
-    }
-    successResponse(res, 200, 'Appointment retrieved', { appointment: payload })
+    // CTO-37: the Google Meet link override is gone with the Meet import.
+    // Video runs on 8x8 JaaS from the consultation room, and the events we now
+    // write to a doctor's calendar carry no join link, so this could only ever
+    // have returned null. `Appointment.meetLink` stays on the row as it was.
+    successResponse(res, 200, 'Appointment retrieved', { appointment })
   }
 )
 
