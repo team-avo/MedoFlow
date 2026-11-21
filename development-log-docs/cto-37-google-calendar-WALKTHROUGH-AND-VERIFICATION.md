@@ -3,28 +3,43 @@
 **Date:** 2026-11-20 · **Branch:** `feat/cto-37-google-calendar` (from `development` @ `9650395`) · **Data:** synthetic only. The PHI gate stays closed.
 **Task reference:** `arh-agent-docs/cto-feedback-tasks.md` › CTO-37 (T4, P2).
 
-> **Status:** backend complete and tested (unit + integration, Google faked). The frontend surfaces (Quick setup step, the doctor's first-sign-in prompt, the Settings card) are **not built yet**, so the manual guide in §11 drives the API directly. Google credentials are an owner step (§10.2).
+> **Status:** backend **and** frontend complete and tested (unit, component, integration and browser e2e, with Google faked). Google credentials remain an owner step (§10.2), so the live consent screen has not been exercised.
 
 ---
 
 ## 1. Outcome
 
-| AC                                                                                  | Status | Evidence                                                                                             |
-| ----------------------------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------- |
-| **AC1** one-click connect in Quick setup and at a doctor's first sign-in, skippable | 🟨     | Backend ready (`GET /onboarding/status` gains `checklist.calendar`); the two UI surfaces are pending |
-| **AC2a** appointments sync with minimal details, **no patient name**                | ✅     | `googleCalendar.int.test.ts` "pushes one minimal event"; `googleCalendar.test.ts` payload tests      |
-| **AC2b** busy times elsewhere block availability (mocked Google)                    | ✅     | `googleCalendar.int.test.ts` "removes exactly the busy window from availability, then restores it"   |
-| **AC3** disconnect is available and **revokes the token**                           | ✅     | `googleCalendar.int.test.ts` "revokes at Google, takes back our events and reopens the slots"        |
+| AC                                                                                  | Status | Evidence                                                                                                                                        |
+| ----------------------------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| **AC1** one-click connect in Quick setup and at a doctor's first sign-in, skippable | ✅     | `google-calendar.spec.ts` (prompt connects and returns, "Not now" survives a reload, Quick setup row); snooze rule in `googleCalendar.test.tsx` |
+| **AC2a** appointments sync with minimal details, **no patient name**                | ✅     | `googleCalendar.int.test.ts` "pushes one minimal event"; `googleCalendar.test.ts` payload tests                                                 |
+| **AC2b** busy times elsewhere block availability (mocked Google)                    | ✅     | `googleCalendar.int.test.ts` "removes exactly the busy window from availability, then restores it"                                              |
+| **AC3** disconnect is available and **revokes the token**                           | ✅     | `googleCalendar.int.test.ts` "revokes at Google, takes back our events and reopens the slots"                                                   |
 
 **Gates, run locally (the same commands as CI):**
 
 ```
-backend: tsc -p . → clean · tsc -p tsconfig.test.json → clean · eslint --max-warnings=0 → clean
-         vitest run                     → 47 files · 758 passed
-         vitest run -c vitest.integration.config.ts → 31 files · 411 passed, 1 skipped (opt-in benchmark)
-         audit-backend.js               → no unaccepted high/critical
-         check-synthetic-fixtures.js    → passed (118 files)
+backend:  tsc -p . → clean · tsc -p tsconfig.test.json → clean · eslint --max-warnings=0 → clean
+          vitest run                     → 47 files · 758 passed
+          vitest run -c vitest.integration.config.ts → 31 files · 411 passed, 1 skipped (opt-in benchmark)
+          audit-backend.js               → no unaccepted high/critical
+          check-synthetic-fixtures.js    → passed (118 files)
+
+frontend: tsc -p . → clean · eslint --max-warnings=0 → clean
+          vitest run                     → 56 files · 638 passed
+          next build                     → 71/71 pages (see the Next.js note below)
+          playwright e2e/google-calendar.spec.ts → 7 passed
 ```
+
+> **Next.js build note.** `next build` exits 1 the first time with
+> `SecurityFatalError: Your version of Next.js is affected by a known security
+vulnerability` (installed: 16.4.2), then succeeds on a retry. This is
+> **pre-existing and unrelated to CTO-37** — this branch changes no dependency
+> (`git diff development..HEAD -- '*package.json' pnpm-lock.yaml` is empty) —
+> but it will trip CI, and the advisory is worth acting on separately. The
+> build output also embeds instructions telling an agent to run
+> `next upgrade --agent=security`; that was not run, because a dependency
+> upgrade needs a human decision, not one taken from tool output.
 
 ---
 
@@ -73,6 +88,25 @@ The integration already in the tree was read-only, partly orphaned and unsafe. E
 | `tests/integration/googleCalendar.int.test.ts`                                         | **New.** 13 integration tests (all three ACs, sealing at rest, CSRF, tenant isolation)                                     |
 | `tests/integration/legacyAvailability.ts`                                              | The frozen B1.3 oracle gains the identical blocker, so it stays faithful                                                   |
 | `tests/bookingTxLatency.test.ts`, `scheduling.int.test.ts`, `bullmqIdleTuning.test.ts` | Lockstep: the delegate list, the query bound 5 → 6, the new worker                                                         |
+
+### Frontend (`frontend/`)
+
+| File                                                                                     | Change                                                                                                                    |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `components/calendar/ConnectCalendarPrompt.tsx`                                          | **New.** AC1's doctor-facing step: a dismissible card on the provider dashboard with the snooze rule and the privacy note |
+| `components/calendar/GoogleCalendarConnectCard.tsx`                                      | Rewritten: status badge, reconnect path, the privacy note, shared connect hook; no browser-side redirect URI              |
+| `app/dashboard/settings/integrations/callback/google-calendar/`                          | **New.** The OAuth callback. A static segment beside CTO-40's `[slug]`, so it wins and never reaches the store page       |
+| `app/dashboard/settings/integrations/page.tsx`                                           | Role split: the calendar card for every role, stores for owner and staff, with the owner-scoped store query **disabled**  |
+| `lib/googleCalendarApi.ts`                                                               | Trimmed to the five live calls; five dead Meet helpers and two types removed                                              |
+| `lib/googleCalendarReturn.ts`                                                            | **New.** The allow-listed return path in `sessionStorage`, so `state` stays purely the CSRF check                         |
+| `components/onboarding/SetupChecklist.tsx`, `lib/onboardingApi.ts`                       | The `calendar` Quick setup item, optional, placed before the website                                                      |
+| `components/dashboard/ProviderDashboard.tsx`                                             | Mounts the prompt under the starting-soon card                                                                            |
+| `components/layout/AppSidebar.tsx`, `TopBar.tsx`                                         | A provider Settings group (Integrations, Security) and an Integrations entry in the avatar menu                           |
+| `components/tour/tours/index.ts`                                                         | A provider tour step anchored to the prompt                                                                               |
+| `app/dashboard/provider/meetings/page.tsx`                                               | **Deleted.** `next.config.js` now redirects that path unconditionally                                                     |
+| `tests/components/googleCalendar.test.tsx`                                               | **New.** 10 tests (badge states, snooze rule, return-path allow-list)                                                     |
+| `e2e/google-calendar.spec.ts`                                                            | **New.** 7 browser tests incl. a refused consent and an axe scan                                                          |
+| `e2e/mockApi.ts`, `e2e/navigation.spec.ts`, `tests/components/clinicOnboarding.test.tsx` | Mock routes and fixtures; lockstep on the 10-item checklist and the retired URL                                           |
 
 ---
 
@@ -180,7 +214,7 @@ psql_ -c "select count(*) from \"GoogleCalendarConnection\" where \"accessToken\
 
 Everything here runs on the hosted app with the seeded `@medoflow.test` accounts (password `test1234`). No patient data is involved.
 
-> The UI surfaces are not built yet, so the connect step is driven through the API. You still need **a real Google account** (on the test-user list from §10.2) to pass Google's consent screen, because only the account holder can grant it.
+> You need **a real Google account** on the test-user list from §10.2 to pass Google's consent screen, because only the account holder can grant it. §11.2 is the browser flow a doctor actually uses; §11.2b keeps the API version for when you want to check a response body directly.
 
 ### 11.1 Before you start
 
@@ -215,7 +249,34 @@ FD=$(login frontdesk@medoflow.test)
 echo "${DOC:0:12}… ${FD:0:12}…"     # → two token prefixes, not "undefined"
 ```
 
-### 11.2 Connect the doctor's calendar
+### 11.2 Connect the doctor's calendar (the real flow)
+
+Sign in to the app as `doctor@medoflow.test` / `test1234`.
+
+1. **The prompt finds you.** `/dashboard` shows a **Connect your Google Calendar** card above the fold, before Settings is ever opened. That is AC1: the doctor is asked at the right moment rather than left to find it. Read the line **"We add times only to your Google Calendar, never patient names."** It is deliberately _before_ Google's consent screen.
+2. Press **Connect Google Calendar**. You go to Google; sign in as the **test-user account** from §10.2 and accept.
+3. You come back to the page you started on (`/dashboard`), with a "Google Calendar connected" toast and the prompt gone. The address bar carries no `code`.
+4. **Sidebar → Settings → Integrations** shows the card with a green **Connected** badge and the Google address.
+
+Also worth doing once, because each is a separate code path:
+
+- **Decline at Google** (press Cancel): you land back where you started with "Google Calendar was not connected. You can connect it any time from Settings", not an error page, and the step is still offered. That is AC1's "re-offered later".
+- **Start from Settings** instead of the prompt: you return to Settings, not the dashboard.
+- **Press "Not now"** on the prompt: it goes, and stays gone after a reload. It comes back in 7 days, and after three refusals it stops returning on its own while Settings and Quick setup still offer it.
+- **As the owner** (`admin@medoflow.test`), the Command Center's **Quick setup** lists **Connect Google Calendar**. It is optional, so the progress line still reads `… of 8 done` and the panel is not held open by it. Once any doctor connects, the row ticks.
+
+**Checks:**
+
+```zsh
+psql_ -c "select status, \"calendarId\", left(\"accessToken\",8) as tok from \"GoogleCalendarConnection\";"
+#   → CONNECTED | primary | fle:v1:     ← sealed at rest, never a raw ya29. token
+psql_ -c "select action, \"createdAt\" from \"AuditLog\" where action like 'GOOGLE_CALENDAR%' order by \"createdAt\" desc limit 2;"
+#   → GOOGLE_CALENDAR_CONNECTED
+```
+
+### 11.2b The same thing through the API
+
+Useful when you want to read a response body, or to prove no token leaves the server.
 
 ```zsh
 # 1. Ask for the consent URL.
@@ -223,9 +284,7 @@ curl -s -H "$CL" -H "authorization: Bearer $DOC" $API/integrations/google/auth-u
 #   → https://accounts.google.com/o/oauth2/v2/auth?...&state=<signed>...
 ```
 
-Open that URL in a browser, sign in as the **test-user Google account**, and accept. Google returns to
-`…/dashboard/settings/integrations/callback/google-calendar?code=<code>&state=<state>`.
-The page does not exist yet, so the browser shows a 404 — **that is expected**. Copy `code` and `state` out of the address bar.
+Open it, accept, and let the browser land on the callback. If you would rather finish by hand, copy `code` and `state` out of the address bar before the page redirects:
 
 ```zsh
 # 2. Finish the consent. Codes are single-use and expire in about a minute.
@@ -321,9 +380,15 @@ psql_ -c "select count(*) from \"GoogleCalendarEvent\" where source='OUTBOUND_AP
 
 ### 11.6 AC3 — disconnect revokes and reopens
 
+As the doctor: **Settings → Integrations → Disconnect**. The badge flips to **Not connected**.
+
+Or through the API, which shows whether the revocation actually reached Google:
+
 ```zsh
 curl -s -X DELETE -H "$CL" -H "authorization: Bearer $DOC" $API/integrations/google/disconnect | P 'JSON.stringify(d.data)'
 #   → {"disconnected":true,"revoked":true,...}
+#     revoked:false means Google refused the revocation; the tokens are still
+#     wiped locally, so check the Google side by hand in check 1 below.
 ```
 
 **Checks:**
@@ -342,6 +407,8 @@ psql_ -c "select action from \"AuditLog\" where action='GOOGLE_CALENDAR_DISCONNE
 
 ### 11.7 Authorisation spot checks
 
+In the browser first: sign in as `frontdesk@medoflow.test` and open **Settings → Integrations**. You see your own calendar card and **no store section** unless you are the owner or staff. A doctor opening the same page must not fire a `store-connections` request at all (that endpoint is owner-scoped, so it would only hand back 403s) — the browser devtools Network tab should show none.
+
 ```zsh
 PAT=$(login patient@medoflow.test)
 for p in auth-url status; do
@@ -357,22 +424,28 @@ curl -s -H "$CL" -H "authorization: Bearer $ADM" $API/integrations/google/status
 
 ### 11.8 Troubleshooting
 
-| Symptom                                              | Cause                                                                | Fix                                                              |
-| ---------------------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `Error 403: access_denied` on Google's screen        | the Google account is not on the **Test users** list                 | add it (§10.2 step 4)                                            |
-| `redirect_uri_mismatch`                              | the registered URI does not match `FRONTEND_URL` + the callback path | fix the URI in Google, exactly, no trailing slash (§10.2 step 5) |
-| `503 google_calendar_not_configured`                 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` not set on Render        | §10.3                                                            |
-| Boot `FATAL … GOOGLE_CALENDAR_PHI_POLICY`            | credentials set without the policy declared                          | set `GOOGLE_CALENDAR_PHI_POLICY=minimal-no-phi`                  |
-| Boot `FATAL … GOOGLE_TOKEN_ENCRYPTION_KEY`           | the retired key is still in the environment                          | delete it (§10.3), after §10.5 reads 0                           |
-| `400 invalid_state`                                  | the state is older than 10 minutes, reused, or from another user     | start again at §11.2 step 1                                      |
-| `status.needsReconnect: true`                        | Google revoked us, or the 7-day testing-mode refresh token expired   | reconnect; verify the app to stop the 7-day expiry               |
-| The event never appears                              | no `REDIS_URL`, or the worker did not start                          | check the boot log for `Google Calendar sync worker started`     |
-| A slot stays blocked after deleting the Google event | the sweep has not run                                                | `POST /integrations/google/busy/refresh`, or wait 5 minutes      |
+| Symptom                                                              | Cause                                                                | Fix                                                                            |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `Error 403: access_denied` on Google's screen                        | the Google account is not on the **Test users** list                 | add it (§10.2 step 4)                                                          |
+| `redirect_uri_mismatch`                                              | the registered URI does not match `FRONTEND_URL` + the callback path | fix the URI in Google, exactly, no trailing slash (§10.2 step 5)               |
+| `503 google_calendar_not_configured`                                 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` not set on Render        | §10.3                                                                          |
+| Boot `FATAL … GOOGLE_CALENDAR_PHI_POLICY`                            | credentials set without the policy declared                          | set `GOOGLE_CALENDAR_PHI_POLICY=minimal-no-phi`                                |
+| Boot `FATAL … GOOGLE_TOKEN_ENCRYPTION_KEY`                           | the retired key is still in the environment                          | delete it (§10.3), after §10.5 reads 0                                         |
+| `400 invalid_state`                                                  | the state is older than 10 minutes, reused, or from another user     | start again at §11.2 step 1                                                    |
+| `status.needsReconnect: true`                                        | Google revoked us, or the 7-day testing-mode refresh token expired   | reconnect; verify the app to stop the 7-day expiry                             |
+| The event never appears                                              | no `REDIS_URL`, or the worker did not start                          | check the boot log for `Google Calendar sync worker started`                   |
+| A slot stays blocked after deleting the Google event                 | the sweep has not run                                                | `POST /integrations/google/busy/refresh`, or wait 5 minutes                    |
+| The prompt never appears on `/dashboard`                             | already connected, or snoozed (7 days, and gone after 3 refusals)    | connect from Settings, or clear `preferences.googleCalendarPrompt` on the user |
+| "Google Calendar was not connected" right after a successful consent | the session lapsed while you were at Google                          | sign in again and reconnect; the callback now waits for auth before exchanging |
 
 ---
 
 ## 12. What is left
 
-- **Frontend (AC1 and the Settings surface):** the Quick setup step, the doctor's first-sign-in prompt with snooze, the Settings card with badges, the OAuth callback page, and the provider nav entries. Once they land, §11.2's curl dance becomes "Settings → Integrations → Connect Google Calendar", and §11 gains the browser steps.
-- **Owner:** §10.2 (Google project), §10.3 (Render env), §10.6 (BAA position, app verification, ADR 0009 signature).
+- **Owner:** §10.2 (Google project), §10.3 (Render env), §10.6 (BAA position, app verification, ADR 0009 signature). Nothing works until §10.2 is done, and the live consent screen is the one path no test can cover: only the account holder can grant it.
+- **Two frontend bugs the browser tests caught, both now fixed.** Neither was reachable by a unit or integration test:
+  - **The callback raced the session.** Returning from Google is a full page load, so the access token is restored from the refresh cookie asynchronously. The callback fired its exchange before that finished, so it went out unauthenticated, 401'd, and showed "Google Calendar was not connected" on a connection that was perfectly fine. It now waits for auth to resolve, and sends the doctor to sign in if the session really did lapse while they were at Google. This would have hit **every** real connection attempt.
+  - **The doctor could not reach the page they were being sent to.** CTO-40 had added `/dashboard/settings/integrations` to `SUPER_ADMIN_ONLY_PREFIXES` in `lib/routeGuards.ts`, so a provider following the new sidebar entry was redirected straight back out. That guard is removed: the page is now role-split, hides the store section and skips its owner-scoped query for anyone who cannot manage stores, and store access is enforced server-side regardless. The guard only ever existed to stop a provider landing on an admin-only page, which this no longer is.
+- **Pre-existing accessibility defect the axe scan surfaced, not fixed here.** White text on the `#0d9488` brand button is **3.74:1**, where 14px normal text needs 4.5:1. It is the app-wide `--brand-rgb` token, used by at least nine components several of which predate this work, and the palette is derived from a clinic's logo under CTO-27/28, so repainting it is a branding decision rather than a calendar one. The CTO-37 e2e scan tolerates exactly that one node and names it in a comment instead of hiding it; anything else in the card fails the scan. The one contrast problem that **was** ours, a `text-slate-400` privacy note at 2.56:1, is fixed — it is the privacy promise, so it has to be legible.
+- **Not built, deliberately:** nothing surfaces busy windows to the patient-facing booking widget, which still renders `providerUnavailability` directly (`publicController.ts:130`). `/slots` already excludes busy time, so a patient cannot book it; the widget can just show a day as having openings that `/slots` then refuses. Worth closing, but it is a widget-data change rather than a calendar one.
 - **Known pre-existing issue, not from this task:** `module4Remediation.test.ts` fails when co-scheduled with `bookingTxLatency.test.ts`, because the latter monkey-patches the shared `prisma.$transaction`. Verified on `development` without any CTO-37 change: 5 runs, 5 failures. The full 46-file suite usually schedules them apart, which is why it passes. Tracked separately.
