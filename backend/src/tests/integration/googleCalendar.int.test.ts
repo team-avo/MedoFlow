@@ -192,6 +192,19 @@ describe('connecting', () => {
     expect(res.status).toBe(200)
     expect(res.body.data.status).toMatchObject({ connected: false })
   })
+
+  it("flips the owner's Quick setup step once any doctor connects (AC1)", async () => {
+    const owner = await login(server.url, fx.users.admin.email)
+    const before = await api(server.url, '/onboarding/status', { token: owner.accessToken })
+    expect(before.status).toBe(200)
+    expect(before.body.data.checklist.calendar).toBe(false)
+
+    // The doctor connects, not the owner: the step is clinic-level.
+    await connectCalendar(providerToken, providerUserId, fx.clinicId)
+
+    const after = await api(server.url, '/onboarding/status', { token: owner.accessToken })
+    expect(after.body.data.checklist.calendar).toBe(true)
+  })
 })
 
 describe('AC2a: a booking reaches the calendar carrying time only', () => {

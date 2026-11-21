@@ -100,10 +100,14 @@ const SUPER_ADMIN_ONLY_PREFIXES = [
   '/dashboard/staff',
   '/dashboard/locations',
   '/dashboard/clinic',
-  // CTO-40: catalog import and store connections (the API also lets staff
-  // holding products.manage in).
+  // CTO-40: catalog import (the API also lets staff holding products.manage in).
   '/dashboard/products/import',
-  '/dashboard/settings/integrations',
+  // CTO-37 note: /dashboard/settings/integrations is deliberately NOT here.
+  // It used to be owner-only, but every doctor now connects their own Google
+  // Calendar from it, and the page hides the store section (and skips its
+  // query) for anyone who cannot manage stores. Store access stays enforced
+  // server-side, so this guard was only ever about not landing a provider on
+  // an admin-only page.
 ]
 
 const matches = (pathname: string, prefix: string) =>

@@ -78,6 +78,17 @@ export function checklistItems(s: OnboardingStatus): ChecklistItem[] {
       href: '/dashboard/staff',
     },
     {
+      // CTO-37: optional, because a non-practising owner has no appointments
+      // to sync, and a required step would pin this panel open forever. Done
+      // means at least one doctor in the clinic has connected; each connects
+      // their own Google account.
+      key: 'calendar',
+      label: 'Connect Google Calendar',
+      done: s.checklist.calendar,
+      href: '/dashboard/settings/integrations#google-calendar',
+      optional: true,
+    },
+    {
       key: 'website',
       label: 'Publish your website',
       done: s.checklist.website,

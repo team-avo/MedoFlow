@@ -185,6 +185,8 @@ export interface OnboardingStatus {
     providers: boolean
     availability: boolean
     website: boolean
+    /** CTO-37: a doctor of this clinic has connected their Google Calendar. */
+    calendar: boolean
   }
   /** The clinic's brand (logo and colours). */
   brand?: {

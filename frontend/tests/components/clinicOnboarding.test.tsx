@@ -105,6 +105,7 @@ describe('setup checklist', () => {
       providers: false,
       availability: false,
       website: false,
+      calendar: false,
     },
     ...o,
   })
@@ -120,11 +121,13 @@ describe('setup checklist', () => {
       ['services', false],
       ['providers', false],
       ['availability', false],
+      ['calendar', false],
       ['website', false],
     ])
     expect(items.every((i) => i.href.startsWith('/dashboard/'))).toBe(true)
-    // CTO-23: only the website is optional.
-    expect(items.filter((i) => i.optional).map((i) => i.key)).toEqual(['website'])
+    // CTO-23 website, CTO-37 calendar: both optional, so neither holds the
+    // clinic back and the required count is unchanged.
+    expect(items.filter((i) => i.optional).map((i) => i.key)).toEqual(['calendar', 'website'])
     const approved = checklistItems(
       status({
         application: { practice: true, practitioners: true, agreement: true },
@@ -176,6 +179,7 @@ describe('setup checklist', () => {
           providers: true,
           availability: true,
           website: false, // optional: doesn't keep the panel around
+          calendar: false, // optional too (CTO-37)
         },
       })
     )

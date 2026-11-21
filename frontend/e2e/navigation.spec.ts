@@ -2,8 +2,9 @@
  * Sidebar and navigation after the CTO demo feedback (mocked API):
  *
  *  - CTO-01: the provider's list is "Appointments", not "Queue".
- *  - CTO-02: no "Video Room" tab; /dashboard/provider/meetings without a
- *    Google ?code redirects to Appointments (never a 404 or a dead page).
+ *  - CTO-02 / CTO-37: no "Video Room" tab. /dashboard/provider/meetings is
+ *    retired (the Google callback moved under Settings) and now always
+ *    redirects to Appointments, never a 404 or a dead page.
  *  - CTO-03: providers have no Store tab.
  *  - CTO-20: the owner's sidebar has one Commerce group (Services, Storefront,
  *    Packages, Memberships, Billing, Commissions), no Catalog, and Settings
@@ -35,9 +36,14 @@ test('provider: Appointments (not Queue), no Video Room, no Store', async ({ pag
   await expect(nav.getByText('Telehealth')).toHaveCount(0)
   await expect(nav.getByRole('link', { name: 'Store' })).toHaveCount(0)
   await expect(nav.locator('a[href="/store"]')).toHaveCount(0)
+  // CTO-37: a doctor connects their own calendar, so they need Integrations.
+  await expect(nav.getByRole('link', { name: 'Integrations' })).toHaveAttribute(
+    'href',
+    '/dashboard/settings/integrations'
+  )
 })
 
-test('the old Video Room URL redirects to Appointments', async ({ page }) => {
+test('the retired Video Room URL always redirects to Appointments', async ({ page }) => {
   await installMockApi(page, { role: 'PROVIDER', signedIn: true })
   await page.goto('/dashboard/provider/meetings')
   await expect(page).toHaveURL(/\/dashboard\/appointments$/)

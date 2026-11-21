@@ -77,6 +77,16 @@ const providerSections: SidebarSection[] = [
     title: 'Insights',
     items: [{ href: '/dashboard/analytics', label: 'Performance', icon: BarChart3 }],
   },
+  // CTO-37: a doctor connects their own Google Calendar, so they need a way
+  // to reach Integrations. Until now the avatar menu was the only route to
+  // any provider setting.
+  {
+    title: 'Settings',
+    items: [
+      { href: '/dashboard/settings/integrations', label: 'Integrations', icon: Plug },
+      { href: '/dashboard/settings', label: 'Security', icon: Settings },
+    ],
+  },
 ]
 
 // SUPER_ADMIN (CTO-20): appointments (services) and products are both things

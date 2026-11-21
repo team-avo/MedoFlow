@@ -7,11 +7,11 @@ const nextConfig = {
   outputFileTracingRoot: path.join(__dirname, '..'),
   async redirects() {
     return [
-      // CTO-02: the old "Video Room" tab is gone. The path remains the Google
-      // OAuth callback (it carries ?code); any other visit goes to Appointments.
+      // CTO-02 removed the "Video Room" tab; CTO-37 moved the Google OAuth
+      // callback to /dashboard/settings/integrations/callback/google-calendar,
+      // so nothing arrives here any more and the redirect is unconditional.
       {
         source: '/dashboard/provider/meetings',
-        missing: [{ type: 'query', key: 'code' }],
         destination: '/dashboard/appointments',
         permanent: false,
       },

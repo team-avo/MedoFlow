@@ -81,6 +81,15 @@ export const providerTour: TourScript = {
       body: 'Daily and weekly views, drag-to-reschedule, and availability rules all live here.',
     },
     {
+      // CTO-37: points at the connect card, which carries the button. When
+      // the card is absent (already connected, or snoozed) TourOverlay finds
+      // no rect and centres the step, so the doctor still reads it.
+      anchor: 'connect-calendar-prompt',
+      placement: 'bottom',
+      title: 'Connect your Google Calendar',
+      body: 'Your visits show in your own calendar, and times you are busy elsewhere stop being offered to patients. We add times only, never patient names.',
+    },
+    {
       anchor: 'nav-dashboard-appointments',
       placement: 'right',
       title: 'Patient Records',

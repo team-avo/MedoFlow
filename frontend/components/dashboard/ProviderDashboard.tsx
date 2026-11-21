@@ -18,6 +18,7 @@ import {
 import { formatDayHeading, formatTime } from '@/lib/timezone'
 import { PageContainer } from '@/components/layout'
 import { StartingSoonCard } from '@/components/dashboard/StartingSoonCard'
+import { ConnectCalendarPrompt } from '@/components/calendar/ConnectCalendarPrompt'
 import { scribeHref } from '@/components/dashboard/TodayAppointmentsCard'
 import {
   Calendar,
@@ -166,6 +167,8 @@ function ProviderDashboardContent() {
     <PageContainer className="space-y-8">
       {/* CTO-30: an appointment within 10 minutes, with Start scribe. */}
       <StartingSoonCard />
+      {/* CTO-37: offered until the doctor connects or declines three times. */}
+      <ConnectCalendarPrompt />
       {/* Hero: gradient welcome card with live "next up" chip */}
       <div className="relative overflow-clip rounded-3xl border border-[#E5E7EB] bg-gradient-to-br from-[#1E3A5F] via-[#23436B] to-[#1C8B81] text-white">
         <div className="relative flex flex-col gap-8 p-8 lg:flex-row lg:items-center lg:justify-between lg:p-10">
