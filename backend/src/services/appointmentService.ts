@@ -1262,6 +1262,11 @@ export const getAppointmentsByProvider = async (
       location: { select: { id: true, name: true } },
       service: { select: { id: true, name: true } },
       patient: { select: { id: true, name: true, email: true } },
+      // F3: the doctor's own list needs the provider too. Without it
+      // `apt.provider` was undefined, which both left the clinician column
+      // blank and silently disabled "Start scribe" (canStartScribe compares
+      // appointment.provider?.id against the viewer's provider id).
+      provider: { select: { id: true, firstName: true, lastName: true } },
     },
   })
 }
@@ -1289,6 +1294,75 @@ export const getAppointmentsByClinic = async (
       },
       service: { select: { id: true, name: true } },
       patient: { select: { id: true, name: true, email: true } },
+    },
+  })
+}
+
+/** F2: the widest window a calendar may ask for in one request. */
+export const CALENDAR_MAX_SPAN_DAYS = 62
+
+export interface CalendarRangeParams {
+  clinicId: string
+  /** Omit for every doctor in the clinic (admins and front desk only). */
+  providerId?: string | null
+  start: Date
+  end: Date
+}
+
+/**
+ * F2: appointments for a calendar view.
+ *
+ * Deliberately not one of the existing list endpoints. Two differences matter:
+ *
+ *  - the window is an OVERLAP test (`startTime < end AND endTime > start`), not
+ *    `startTime BETWEEN`. The existing lists drop a visit that begins before
+ *    the window and runs into it, which a calendar must still draw;
+ *  - the span is capped, because the existing lists have neither a cap nor
+ *    pagination and an admin view on a busy clinic would pull the lot.
+ */
+export const getAppointmentsForCalendar = async (params: CalendarRangeParams) => {
+  const { clinicId, providerId, start, end } = params
+
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    throw createApiError('start and end must be valid dates', 400, 'validation_error')
+  }
+  if (end <= start) {
+    throw createApiError('end must be after start', 400, 'validation_error')
+  }
+  const spanDays = (end.getTime() - start.getTime()) / (24 * 60 * 60 * 1000)
+  if (spanDays > CALENDAR_MAX_SPAN_DAYS) {
+    throw createApiError(
+      `Choose a window of ${CALENDAR_MAX_SPAN_DAYS} days or fewer.`,
+      400,
+      'range_too_large'
+    )
+  }
+
+  return prisma.appointment.findMany({
+    where: {
+      clinicId,
+      ...(providerId ? { providerId } : {}),
+      startTime: { lt: end },
+      endTime: { gt: start },
+    },
+    orderBy: { startTime: 'asc' },
+    select: {
+      id: true,
+      clinicId: true,
+      providerId: true,
+      serviceId: true,
+      patientId: true,
+      locationId: true,
+      startTime: true,
+      endTime: true,
+      status: true,
+      mode: true,
+      timezone: true,
+      recurringSeriesId: true,
+      location: { select: { id: true, name: true } },
+      service: { select: { id: true, name: true } },
+      patient: { select: { id: true, name: true } },
+      provider: { select: { id: true, firstName: true, lastName: true } },
     },
   })
 }

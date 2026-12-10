@@ -58,6 +58,17 @@ router.post(
   appointmentController.cancelSeries
 )
 
+// F2: the calendar. One route for every clinic-side role; the controller pins
+// a doctor to their own appointments and lets admins, front desk and booking
+// staff name a doctor or omit one for the whole clinic.
+router.get(
+  '/calendar',
+  authorize(Role.PROVIDER, Role.SUPER_ADMIN, Role.FRONT_DESK, Role.STAFF),
+  setClinicFromUser,
+  requireClinic,
+  appointmentController.getCalendar
+)
+
 router.get('/my', authorize(Role.PATIENT), setClinicFromUser, appointmentController.getMy)
 
 router.get('/provider', authorize(Role.PROVIDER), requireClinic, appointmentController.getProvider)
