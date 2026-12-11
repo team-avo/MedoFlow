@@ -93,15 +93,16 @@ test('a doctor opens Calendar from the sidebar and sees their day', async ({ pag
   await expect(page.getByRole('combobox', { name: 'Doctor' })).toHaveCount(0)
 })
 
+// Two doctors, one time. This is the real collision: the database's
+// Appointment_provider_no_overlap constraint makes two overlapping visits for the
+// SAME doctor impossible, so the case the grid has to survive is the admin's
+// all-doctors view. (layoutOverlaps is unit-tested on same-provider input too, as
+// cheap insurance if that constraint is ever relaxed.)
 test('two visits in the same slot both render, side by side', async ({ page }) => {
-  await installMockApi(page, {
-    role: 'PROVIDER',
-    signedIn: true,
-    provider: { id: DR_STONE.id, isActive: true },
-  })
+  await installMockApi(page, { role: 'SUPER_ADMIN', signedIn: true })
   await installCalendar(page, [
     appointment('a1', DR_STONE, at(9), 30, 'Ama Boateng'),
-    appointment('a2', DR_STONE, at(9), 30, 'Bo Lindqvist'),
+    appointment('a2', DR_OKAFOR, at(9), 30, 'Bo Lindqvist'),
   ])
 
   await page.goto('/dashboard/calendar')

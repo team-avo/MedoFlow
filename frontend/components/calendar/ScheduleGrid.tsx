@@ -3,7 +3,7 @@
 import React from 'react'
 import { format } from 'date-fns'
 import { cn } from '@/lib/utils'
-import { formatClockShort } from '@/lib/timezone'
+import { formatClockShort, formatShortDateTime } from '@/lib/timezone'
 import { getTimeSlots, getAppointmentPosition, layoutOverlaps, isToday } from '@/lib/calendarUtils'
 import { calendarProviderLabel, type CalendarAppointment } from '@/lib/calendarApi'
 
@@ -74,11 +74,20 @@ export function ScheduleGrid({
           gridTemplateRows: `60px repeat(${timeSlots.length}, ${SLOT_HEIGHT_PX}px)`,
         }}
       >
-        {/* Header row: a spacer over the time gutter, then one cell per day. */}
-        <div className="sticky left-0 z-30 border-b border-r border-slate-50 bg-white" />
-        {columns.map((col) => (
+        {/* Header row: a spacer over the time gutter, then one cell per day.
+            Every cell below is placed EXPLICITLY. The appointment overlay is
+            an explicitly-placed item covering column 2.. for all the slot
+            rows, and CSS grid reserves an explicitly-placed area whatever the
+            DOM order — so any auto-placed cell was pushed past it, staggering
+            the hour rail away from the blocks it labels. */}
+        <div
+          className="sticky left-0 z-30 border-b border-r border-slate-50 bg-white"
+          style={{ gridColumn: 1, gridRow: 1 }}
+        />
+        {columns.map((col, colIdx) => (
           <div
             key={`head-${col.key}`}
+            style={{ gridColumn: colIdx + 2, gridRow: 1 }}
             className={cn(
               'sticky top-0 z-20 flex flex-col items-center justify-center border-b border-slate-50 bg-white transition-colors',
               isToday(col.date) &&
@@ -107,19 +116,25 @@ export function ScheduleGrid({
         {/* The time gutter and the empty slot cells behind the appointments. */}
         {timeSlots.map((slot, rowIdx) => (
           <React.Fragment key={`row-${rowIdx}`}>
-            <div className="sticky left-0 z-10 border-b border-r border-slate-50 bg-white py-1 pr-4 text-right">
+            <div
+              style={{ gridColumn: 1, gridRow: rowIdx + 2 }}
+              className="sticky left-0 z-10 border-b border-r border-slate-50 bg-white py-1 pr-4 text-right"
+            >
+              {/* Only the top of each hour is labelled. The old grid labelled
+                  every 30-minute row with 'h a', so the rail read
+                  "6 AM, 6 AM, 7 AM, 7 AM, …". */}
               <span className="text-[10px] font-bold uppercase tracking-tighter text-slate-400">
-                {format(slot, 'h a')}
+                {slot.getMinutes() === 0 ? format(slot, 'h a') : ''}
               </span>
             </div>
-            {columns.map((col) => (
+            {columns.map((col, colIdx) => (
               <div
                 key={`cell-${col.key}-${rowIdx}`}
                 className={cn(
                   'border-b border-r border-slate-50',
                   isToday(col.date) && 'bg-primary-50/10'
                 )}
-                style={{ minHeight: SLOT_HEIGHT_PX }}
+                style={{ gridColumn: colIdx + 2, gridRow: rowIdx + 2, minHeight: SLOT_HEIGHT_PX }}
               />
             ))}
           </React.Fragment>
@@ -145,7 +160,10 @@ export function ScheduleGrid({
                   key={item.id}
                   role={interactive ? 'button' : undefined}
                   tabIndex={interactive ? 0 : undefined}
-                  aria-label={`${item.patient.name} at ${formatClockShort(item.startTime)}`}
+                  // The block itself shows a bare "4:30" — the column header and the
+                  // hour rail supply the day and the half of the day. A screen reader
+                  // has neither, so the label carries the date and the meridiem.
+                  aria-label={`${item.patient.name} at ${formatShortDateTime(item.startTime)}`}
                   className={cn(
                     'pointer-events-auto absolute z-10 overflow-hidden rounded-xl p-2 shadow-sm transition-colors hover:z-20 hover:shadow-md',
                     interactive && 'cursor-pointer',

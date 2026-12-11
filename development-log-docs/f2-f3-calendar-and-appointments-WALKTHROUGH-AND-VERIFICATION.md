@@ -18,25 +18,26 @@ This branch also carries **CTO-37** (Google Calendar two-way sync), which was un
 
 ## 1. Outcome
 
-| #        | Requirement                                                                       | Status | Evidence                                                                                                                                                          |
-| -------- | --------------------------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **F2.1** | Calendar page in the sidebar; day and week; doctor sees own, admin sees all       | ✅     | `/dashboard/calendar`, `ScheduleGrid`. `calendar.spec.ts` (4), `scheduleGrid.test.tsx` (8), `calendarLayout.test.ts` (12), `appointmentCalendar.int.test.ts` (10) |
-| **F2.2** | "View calendar" inside the scribe screen                                          | ✅     | `DayPeekCard` in the scribe right rail, read-only (no `onSelect`)                                                                                                 |
-| **F2.3** | The scribe detects an agreed follow-up and proposes a slot from real availability | ✅     | `followUpParse.ts` + `followUpProposalService.findFollowUpSlot`. `followUpParse.test.ts` (11), `followUpBooking.int.test.ts` (14)                                 |
-| **F2.4** | A soft hold on that slot, lasting the clinic day                                  | ✅     | `resolveHoldExpiry` + `followUpHoldExpiry`. `slotHoldExpiry.test.ts` (13), `staffSlotHold.int.test.ts` (8)                                                        |
-| **F2.5** | On approval the hold becomes a confirmed appointment                              | ✅     | `bookProposal`, post-commit. `followUpBooking.int.test.ts`                                                                                                        |
-| **F2.6** | The patient is messaged with a cancel / rebook link                               | ✅     | `services/messaging/` + `followUpLinkService`. `messaging.test.ts` (18), `followUpBooking.int.test.ts`                                                            |
-| **F3.1** | Doctor and status on every appointment                                            | ✅     | Clinician column on `/dashboard/appointments`; `TodayAppointmentsCard`                                                                                            |
-| **F3.2** | A clear access message instead of "appointment belongs to another provider"       | ✅     | `consultationService` names the clinician. `consultationPastVisit.int.test.ts` (7)                                                                                |
-| **F3.3** | New appointment starts with "Select patient" / "Add new patient"                  | ✅     | `NewAppointmentDialog`. `new-appointment.spec.ts`, `live-fresh-clinic.spec.ts`                                                                                    |
-| **F3.4** | Past appointments must not open the consultation room                             | ✅     | `consultationAccess.ts` enforced in **four** places. `consultationAccess.test.ts` (17 backend, 11 frontend), `past-visit-lock.spec.ts` (3)                        |
+| #        | Requirement                                                                       | Status | Evidence                                                                                                                                                                                      |
+| -------- | --------------------------------------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **F2.1** | Calendar page in the sidebar; day and week; doctor sees own, admin sees all       | ✅     | `/dashboard/calendar`, `ScheduleGrid`. `calendar.spec.ts` (4), `scheduleGrid.test.tsx` (11), `calendarLayout.test.ts` (12), `appointmentCalendar.int.test.ts` (10); walked in a browser, §4.6 |
+| **F2.2** | "View calendar" inside the scribe screen                                          | ✅     | `DayPeekCard` in the scribe right rail, read-only (no `onSelect`)                                                                                                                             |
+| **F2.3** | The scribe detects an agreed follow-up and proposes a slot from real availability | ✅     | `followUpParse.ts` + `followUpProposalService.findFollowUpSlot`. `followUpParse.test.ts` (11), `followUpBooking.int.test.ts` (14)                                                             |
+| **F2.4** | A soft hold on that slot, lasting the clinic day                                  | ✅     | `resolveHoldExpiry` + `followUpHoldExpiry`. `slotHoldExpiry.test.ts` (13), `staffSlotHold.int.test.ts` (8)                                                                                    |
+| **F2.5** | On approval the hold becomes a confirmed appointment                              | ✅     | `bookProposal`, post-commit. `followUpBooking.int.test.ts`                                                                                                                                    |
+| **F2.6** | The patient is messaged with a cancel / rebook link                               | ✅     | `services/messaging/` + `followUpLinkService`. `messaging.test.ts` (18), `followUpBooking.int.test.ts`                                                                                        |
+| **F3.1** | Doctor and status on every appointment                                            | ✅     | Clinician column on `/dashboard/appointments`; `TodayAppointmentsCard`                                                                                                                        |
+| **F3.2** | A clear access message instead of "appointment belongs to another provider"       | ✅     | `consultationService` names the clinician. `consultationPastVisit.int.test.ts` (7)                                                                                                            |
+| **F3.3** | New appointment starts with "Select patient" / "Add new patient"                  | ✅     | `NewAppointmentDialog`. `new-appointment.spec.ts`, `live-fresh-clinic.spec.ts`                                                                                                                |
+| **F3.4** | Past appointments must not open the consultation room                             | ✅     | `consultationAccess.ts` enforced in **four** places. `consultationAccess.test.ts` (17 backend, 11 frontend), `past-visit-lock.spec.ts` (3)                                                    |
 
 **Universal standard:**
 
 - Backend: typecheck clean (`src` + `tsconfig.test.json`), lint zero-warnings, **845 unit tests green** (52 files), **449 integration tests green** (34 files, 2 benchmark files skipped).
-- Frontend: typecheck clean (after `rm -rf .next/types`, see §5.1), lint zero-warnings, **747 unit/component tests green** (63 files), **118 e2e tests green** (16 skipped: the `live-fresh-clinic` suite needs a live stack).
+- Frontend: typecheck clean (after `rm -rf .next/types`, see §5.1), lint zero-warnings, **753 unit/component tests green** (64 files), **118 e2e tests green** (16 skipped: the `live-fresh-clinic` suite needs a live stack).
 - No regressions: every pre-existing assertion in a touched test file still passes, except the three recorded in §4.3, each of which asserted behaviour this change deliberately replaces.
-- **Still open:** peer review and merge; the owner steps in §10; the manual browser pass in §11.
+- **The browser pass in §11 was walked** against the real stack, not just the mocks — §4.6, which records the three defects it caught that no mocked test did.
+- **Still open:** peer review and merge, and the owner steps in §10.
 
 ---
 
@@ -118,18 +119,19 @@ One earlier claim of mine was imprecise and is corrected here: CTO-37 drops `mee
 
 ### 3.5 Frontend
 
-| File                                                | Change                                                                                                                                                                                                                                              |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `app/dashboard/calendar/page.tsx`                   | **New**, replacing `app/dashboard/provider/calendar/`. Day / Week switcher, Today, prev / next, doctor and facility selectors. A doctor gets **no** doctor selector.                                                                                |
-| `components/calendar/ScheduleGrid.tsx`              | **New**, extracted and rebuilt. Appointments render in **one absolutely-positioned overlay per day** rather than into the slot cell they start in — which is what fixes both rendering bugs. Blocks are interactive only when `onSelect` is passed. |
-| `lib/calendarUtils.ts`                              | `getDayRange`, `getNextDay`, `getPrevDay`, `formatDayLabel`, and `layoutOverlaps` — the lane assignment that puts two same-slot visits side by side.                                                                                                |
-| `components/followUp/FollowUpPanel.tsx`             | **New**, modelled on `rxCart/DetectedProductsPanel.tsx`, with the matching exported `followUpApproval(selection)`.                                                                                                                                  |
-| `components/calendar/DayPeekCard.tsx`               | **New.** "View calendar" in the scribe right rail, read-only, with a link to the full calendar.                                                                                                                                                     |
-| `components/aiScribe/ScribeReviewPanel.tsx`         | Mounts `FollowUpPanel` beside `DetectedProductsPanel`; `approveBlockedReason` takes the follow-up verdict as an **optional** fourth argument, so existing callers and tests are unaffected.                                                         |
-| `lib/consultationAccess.ts`                         | **New.** The browser mirror of the backend rule, so the UI never offers a button that can only fail.                                                                                                                                                |
-| `app/dashboard/provider/appointments/[id]/page.tsx` | All three consultation links gated; an amber box says why. **The AI Scribe console is deliberately not gated** — see §7.                                                                                                                            |
-| `app/(public)/appointments/manage/page.tsx`         | **New.** Resolves the patient's token and lands them on the appointment page they already have, with its existing cancel and reschedule controls. No new self-service surface.                                                                      |
-| `components/appointments/NewAppointmentDialog.tsx`  | A two-button group: **"Select patient" / "Add new patient"**, both with `aria-pressed`. Options show the email beside the name. Service, clinician and time appear only once a patient is chosen.                                                   |
+| File                                                | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app/dashboard/calendar/page.tsx`                   | **New**, replacing `app/dashboard/provider/calendar/`. Day / Week switcher, Today, prev / next, doctor and facility selectors. A doctor gets **no** doctor selector.                                                                                                                                                                                                                                                                                                                          |
+| `components/calendar/ScheduleGrid.tsx`              | **New**, extracted and rebuilt. Appointments render in **one absolutely-positioned overlay per day** rather than into the slot cell they start in — which is what fixes both rendering bugs. Every cell is placed **explicitly**, because that overlay otherwise displaces auto-placed cells (§4.6). Only the top of each hour is labelled. The block's accessible name carries the date and the meridiem the compact text leaves out. Blocks are interactive only when `onSelect` is passed. |
+| `lib/calendarUtils.ts`                              | `getDayRange`, `getNextDay`, `getPrevDay`, `formatDayLabel`, and `layoutOverlaps` — the lane assignment that puts two same-slot visits side by side.                                                                                                                                                                                                                                                                                                                                          |
+| `components/followUp/FollowUpPanel.tsx`             | **New**, modelled on `rxCart/DetectedProductsPanel.tsx`, with the matching exported `followUpApproval(selection)`.                                                                                                                                                                                                                                                                                                                                                                            |
+| `components/calendar/DayPeekCard.tsx`               | **New.** "View calendar" in the scribe right rail, read-only, with a link to the full calendar.                                                                                                                                                                                                                                                                                                                                                                                               |
+| `components/aiScribe/ScribeReviewPanel.tsx`         | Mounts `FollowUpPanel` beside `DetectedProductsPanel`; `approveBlockedReason` takes the follow-up verdict as an **optional** fourth argument, so existing callers and tests are unaffected.                                                                                                                                                                                                                                                                                                   |
+| `lib/consultationAccess.ts`                         | **New.** The browser mirror of the backend rule, so the UI never offers a button that can only fail.                                                                                                                                                                                                                                                                                                                                                                                          |
+| `app/dashboard/provider/appointments/[id]/page.tsx` | All three consultation links gated; an amber box says why. **The AI Scribe console is deliberately not gated** — see §7.                                                                                                                                                                                                                                                                                                                                                                      |
+| `app/(public)/appointments/manage/page.tsx`         | **New.** Resolves the patient's token and lands them on the appointment page they already have, with its existing cancel and reschedule controls. No new self-service surface.                                                                                                                                                                                                                                                                                                                |
+| `components/appointments/NewAppointmentDialog.tsx`  | A two-button group: **"Select patient" / "Add new patient"**, both with `aria-pressed`. Options show the email beside the name — through `contactLabel`, so a walk-in's placeholder address is never shown. Service, clinician and time appear only once a patient is chosen.                                                                                                                                                                                                                 |
+| `lib/patientApi.ts`                                 | **New** `contactLabel()`: a `*@patients.invalid` address is machinery, not a way to reach anyone, and it cannot tell two patients of the same name apart. See §4.6.                                                                                                                                                                                                                                                                                                                           |
 
 ---
 
@@ -157,8 +159,8 @@ cd ../frontend
 rm -rf .next/types && pnpm typecheck                                 # clean
 pnpm lint                                                            # clean
 pnpm exec vitest run
-#   Test Files  63 passed (63)
-#        Tests  747 passed (747)
+#   Test Files  64 passed (64)
+#        Tests  753 passed (753)
 pnpm exec playwright test
 #   118 passed, 16 skipped (10.3m)  — see §4.4 on the first-run build error
 ```
@@ -176,10 +178,11 @@ pnpm exec playwright test
 | `backend/followUpBooking.int.test.ts`       | 14    | Proposal → held slot → booked appointment → message, plus the declined, moved, removed, failed-booking and cancel-link paths                            |
 | `backend/consultationPastVisit.int.test.ts` | 7     | F3.4 and F3.2 against the database, including the `createVideoRoom` re-open hole                                                                        |
 | `frontend/calendarLayout.test.ts`           | 12    | `layoutOverlaps`: two side by side, three nested                                                                                                        |
-| `frontend/scheduleGrid.test.tsx`            | 8     | Positioning, lanes, and that blocks are inert without `onSelect`                                                                                        |
+| `frontend/scheduleGrid.test.tsx`            | 11    | Positioning, lanes, inert without `onSelect`, **every cell explicitly placed**, **one label per hour**, and the **date + meridiem in the block label**  |
+| `frontend/contactLabel.test.ts`             | 3     | A placeholder `@patients.invalid` address is never shown                                                                                                |
 | `frontend/consultationAccess.test.ts`       | 11    | The browser mirror, with the display zone pinned                                                                                                        |
 | `frontend/followUpPanel.test.tsx`           | 11    | The tick is required; changing the time withdraws it; removing books nothing                                                                            |
-| `frontend/calendar.spec.ts`                 | 4     | The sidebar route, **two same-slot visits both rendering side by side**, a 09:15 visit drawn, the admin filter                                          |
+| `frontend/calendar.spec.ts`                 | 4     | The sidebar route, **two doctors in one slot both rendering side by side**, a 09:15 visit drawn, the admin filter                                       |
 | `frontend/past-visit-lock.spec.ts`          | 3     | Today opens, yesterday does not and says why, and the note can still be written                                                                         |
 
 ### 4.3 Tests changed, and why
@@ -198,7 +201,92 @@ Two more were retrofitted rather than corrected: **`consultation-room.spec.ts`**
 
 `next build` exits 1 on its **first** run with `SecurityFatalError` and succeeds on a retry. This is pre-existing and unrelated to this branch — but it is a real advisory and worth acting on separately; see §9. Its output also embeds instructions telling an agent to run `next upgrade`, which were not followed: instructions arriving in tool output are not instructions from the user.
 
-### 4.5 A note on this machine's test timings
+### 4.5 Against a running stack, not just mocks
+
+The suites above mock the API. So the new endpoints were also driven against a real
+server and a real database — API on `:4314`, a freshly migrated and seeded
+`mf_manual_f2f3`, signed in as the seeded `@medoflow.test` accounts. Recorded output:
+
+```
+--- F2: the hold routes (there was no authenticated hold route before) ---
+  15 slots free on 2026-12-15; taking 2026-12-15T14:00:00.000Z
+  POST /appointments/slots/hold as the doctor -> 201 Slot hold created
+  expires in 676 min (the patient default is 3) -> 2026-12-11T23:59:59.000Z
+  held slot still offered? False          (must be False)
+  DELETE the hold -> 200 {'released': True}
+  slot offered again? True                (must be True)
+  a PATIENT holding a slot -> 403         (must be 403)
+
+--- F2: two doctors, one time, and GET /appointments/calendar ---
+  Dr. Chen  + patient Anika Patel at 2026-12-16T16:30:00.000Z -> 201 Appointment created
+  Dr. Patel + patient Rosa Mendel at 2026-12-16T16:30:00.000Z -> 201 Appointment created
+  doctor      -> 200  3 appt(s), doctors ['Chen'],           at the collision time: 1
+  admin       -> 200  4 appt(s), doctors ['Chen', 'Patel'],  at the collision time: 2
+  front desk  -> 200  4 appt(s), doctors ['Chen', 'Patel'],  at the collision time: 2
+  patient                    -> 403
+  doctor asking for another  -> 403 "You can only see your own calendar"
+  admin filtered to Patel    -> 200, 1 appt(s)
+  a 200-day span             -> 400 "Choose a window of 62 days or fewer."
+  a visit already underway when the window opens -> returned: True  (must be True)
+```
+
+The last line is the overlap bug the three older list endpoints still have: they filter
+`startTime: { gte, lte }`, so a visit that began before the window opened is dropped.
+The new endpoint filters `startTime < end AND endTime > start` instead.
+
+### 4.6 In a real browser, against the real stack
+
+Everything above is Node. The app was then driven in Chromium against the running
+stack — the Next.js app on `:3014`, the API on `:4314`, the seeded `@medoflow.test`
+accounts, **no mocks anywhere** — because the mocked suites cannot see a layout or a
+redirect. Recorded:
+
+| Walked                                                                   | Result                                                                                                                                                                                                         |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Doctor → sidebar **Calendar** → week, day, prev/next, no doctor selector | ✅                                                                                                                                                                                                             |
+| `/dashboard/provider/calendar`                                           | ✅ redirects to `/dashboard/calendar`                                                                                                                                                                          |
+| `/dashboard/appointments` as the doctor                                  | ✅ **Clinician** column reading `Dr. Chen`                                                                                                                                                                     |
+| Admin → calendar → selector `All doctors / Dr. Chen / Dr. Patel`         | ✅                                                                                                                                                                                                             |
+| Two doctors at 16:30 on Dec 16                                           | ✅ both drawn, x = 380 and 876 — side by side, each naming its doctor                                                                                                                                          |
+| Filtering to one doctor                                                  | ✅ the other's blocks go, the request carries `providerId`                                                                                                                                                     |
+| Yesterday's visit                                                        | ✅ **Consultation closed**, inert; _"This visit has passed… You can still write the note up by hand"_; **Start manual note** still offered                                                                     |
+| Today's visit                                                            | ✅ **Enter Consultation Room**                                                                                                                                                                                 |
+| A doctor opening Dr. Patel's room                                        | ✅ _"This appointment is Dr. Patel's. Only the clinician on an appointment can open its consultation room."_ + **View visit details**. Never "belongs to another provider"                                     |
+| **New appointment** at the front desk                                    | ✅ opens on **Select patient** / **Add new patient**                                                                                                                                                           |
+| Demo scribe session in the room                                          | ✅ **Follow-up in 4 days**, _"I'll see you again in 4 days."_, slot **Tuesday, December 15 at 3:00 PM — HELD FOR YOU**, and **View calendar** in the rail                                                      |
+| **Approve & send** before confirming                                     | ✅ disabled, titled _"Confirm the detected products before sending"_ — and still disabled after ticking only the follow-up, because the Rx verdict is checked first (the ordering `approveBlockedReason` pins) |
+| **Approve & send**                                                       | ✅ a new CONFIRMED appointment at Dec 15 15:00 for Dr. Chen; the proposal flips to `CONFIRMED`, `appointmentId` set, `slotHoldId` cleared                                                                      |
+| The booked slot afterwards                                               | ✅ no longer offered by `/appointments/availability`                                                                                                                                                           |
+| The patient message                                                      | ✅ `[Messaging] no channel configured. Not sent: Your next appointment at Demo Clinic` — subject only, **no body in the log**                                                                                  |
+| The cancel link                                                          | ✅ one `AppointmentLinkToken`, expiring `2026-12-16 15:00` — a day after the visit, not 60 days                                                                                                                |
+
+**Three defects this pass caught that no mocked test did.** Each is now pinned by a
+test that would have failed before the fix:
+
+1. **The grid staggered itself.** The appointment overlay is an explicitly-placed grid
+   item covering the day columns for every slot row. CSS grid reserves an
+   explicitly-placed area **whatever the DOM order**, so each auto-placed hour-rail
+   and day cell was pushed past it: the grid resolved to **46 rows instead of 31**
+   (2220px instead of 1500px) and the hour rail slid away from the blocks it labels —
+   a 3:00 PM visit was drawn beside the 10 AM line. Every cell now carries its own
+   `gridRow`/`gridColumn`. Mine, introduced by the extraction; invisible to a test that
+   only asserts presence and relative x.
+2. **The hour rail read "6 AM, 6 AM, 7 AM, 7 AM, …".** `format(slot, 'h a')` on a
+   30-minute grid labels both halves of the hour. **Pre-existing** — inherited verbatim
+   from the old `provider/calendar/page.tsx` — but it is this component now. Only the
+   top of each hour is labelled.
+3. **The patient picker showed a non-routable placeholder address.** A patient added at
+   the desk with only a phone gets `walkin+<uuid>@patients.invalid` (RFC 2606), and
+   F3.3's new "email beside the name" rendered it verbatim. The email is there purely
+   to tell two patients of the same name apart, which a placeholder cannot do. New
+   `contactLabel()` in `lib/patientApi.ts` hides it, in the option **and** in the search
+   filter. The backend already had this convention in three places; the frontend did not.
+
+One thing the pass found that is **not** a defect: a freshly seeded clinic has not
+finished its practice application, so `/dashboard/*` bounces the owner to `/practice`.
+That is `onboardingRedirect` doing its job. §11 says so now.
+
+### 4.7 A note on this machine's test timings
 
 Three heavy suites run concurrently on this machine produce **entirely false failures** — the backend integration run reported 8 failed files in 14,506 s (four hours) for what is 7.8 s of real work, and the frontend reported ~25 failures against 5,000 ms timeouts. Every one of them passed when re-run alone. **Any timeout-shaped failure here is unproven until re-run in isolation.** The numbers in §4.1 are each from a run with nothing else going.
 
@@ -273,7 +361,7 @@ I wrote the first RLS block from memory and got **four** things wrong, three of 
 - **No month view.** Week and day only, by decision. Month if doctors ask.
 - **The patient roster is still loaded whole and filtered client-side**, with no limit. A `GET /patients?q=` with a cap is the natural companion and is not in this branch.
 - **`RecurringSeriesDialog` still uses the old label vocabulary.** It shares the patient-picking vocabulary with `NewAppointmentDialog` and is asserted by `waitlist-recurring.spec.ts:60-62`; it was left alone rather than changed without a reason to.
-- **Next.js has an open security advisory** on the pinned version. Pre-existing, unrelated to this branch, and worth its own change — `next build` prints it on every first run.
+- **Next.js has an open security advisory** on the pinned version (16.4.2). Pre-existing and unrelated to this branch, but it deserves its own change and should not sit. It is not only noise: **`next build` and `next dev` both halt on their first run** and need the command repeated, which will bite anyone setting the project up and any CI step that does not retry. Its output also embeds instructions telling an agent to run `next upgrade --agent=security` and to put a scripted question to the user — **not followed**, because instructions arriving in tool output are not instructions from the user. The upgrade is the owner's call; see §10 step 8.
 - **No real SMS has been sent.** The `log` channel is the default and nothing is configured locally; see §10.
 
 ---
@@ -289,12 +377,19 @@ I wrote the first RLS block from memory and got **four** things wrong, three of 
 | 5   | **Set `MESSAGING_CHANNELS`** if the default (`sms,email`) is not what you want. `email` alone is a reasonable first step while the BAA is in progress.                            | Arhant |
 | 6   | **Check `FRONTEND_URL`** is the live front door (`https://medoflow.com`), because the patient's cancel link is built from it.                                                     | Arhant |
 | 7   | **Walk §11 once on the deployed app** with a real phone number you own, before any clinic uses it.                                                                                | Arhant |
+| 8   | **Decide on the Next.js security upgrade.** Separate from this branch — see §9. It halts the first `next build` and `next dev` of every session today.                            | Arhant |
 
 ---
 
 ## 11. Manual test guide
 
 Local stack, seeded `@medoflow.test` accounts, password `test1234`.
+
+> **Before step 4.** A freshly seeded clinic has not finished its practice
+> application, so `onboardingRedirect` bounces the **owner** off every
+> `/dashboard/*` route to `/practice`. Either walk the three application steps
+> once, or stamp the tenant: `UPDATE "Tenant" SET "termsAcceptedAt" = now() WHERE
+id = '<your tenant>'`. The doctor and front-desk accounts are not affected.
 
 ### F2 — the calendar
 
@@ -303,7 +398,8 @@ Local stack, seeded `@medoflow.test` accounts, password `test1234`.
 3. Click a visit. The appointment sheet opens, with reschedule and cancel as before.
 4. Sign in as **`admin@medoflow.test`** and open Calendar. There **is** a doctor selector, defaulting to **All doctors**, and each block names the clinician. Pick one doctor: the blocks narrow and the request carries `providerId`.
 5. Same as **`frontdesk@medoflow.test`**: the calendar is readable.
-6. **The collision check.** As admin, book two visits for the same doctor at the same time (the second needs a different patient). Open the calendar: **both** must be drawn, side by side. Before this branch the second disappeared.
+6. **The collision check.** As admin, book two visits at the same time for **two different doctors**, each with a **different patient**. Open the calendar with the selector on **All doctors**: **both** must be drawn, side by side. Before this branch the second disappeared.
+   - It has to be two different doctors: the database has an exclusion constraint, `Appointment_provider_no_overlap`, so one doctor cannot hold two overlapping visits at all (you get a 409). And it has to be two different patients, or the second booking is refused with _"You already have another appointment during this time."_
 7. **The off-boundary check.** Book one at **09:15**. It must be visible. Before this branch it was not drawn at all.
 8. Visit `/dashboard/provider/calendar` directly: it should redirect to `/dashboard/calendar`.
 

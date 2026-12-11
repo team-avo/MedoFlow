@@ -24,7 +24,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { dateKeyInZone, formatSlotTime } from '@/lib/timezone'
-import { getClinicPatients } from '@/lib/patientApi'
+import { getClinicPatients, contactLabel } from '@/lib/patientApi'
 import {
   createClinicPatient,
   createStaffAppointment,
@@ -123,7 +123,7 @@ export function NewAppointmentDialog({
     const q = patientQuery.trim().toLowerCase()
     if (!q) return patients
     return patients.filter(
-      (p) => p.name.toLowerCase().includes(q) || p.email?.toLowerCase().includes(q)
+      (p) => p.name.toLowerCase().includes(q) || contactLabel(p.email)?.toLowerCase().includes(q)
     )
   }, [patients, patientQuery])
 
@@ -311,11 +311,14 @@ export function NewAppointmentDialog({
                     <option value="">Select a patient</option>
                     {/* F3.3: the e-mail is what distinguishes two patients
                         with the same name; a name-only list could not. */}
-                    {filteredPatients.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.email ? `${p.name} — ${p.email}` : p.name}
-                      </option>
-                    ))}
+                    {filteredPatients.map((p) => {
+                      const contact = contactLabel(p.email)
+                      return (
+                        <option key={p.id} value={p.id}>
+                          {contact ? `${p.name} — ${contact}` : p.name}
+                        </option>
+                      )
+                    })}
                   </select>
                 </div>
               ) : (

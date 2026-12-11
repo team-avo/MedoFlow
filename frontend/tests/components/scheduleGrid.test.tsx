@@ -56,6 +56,58 @@ describe('ScheduleGrid', () => {
     )
   })
 
+  it('places every cell explicitly, so the hour rail cannot drift', () => {
+    // The appointment overlay is an explicitly-placed grid item covering the
+    // day columns for every slot row. CSS grid reserves an explicitly-placed
+    // area whatever the DOM order, so an auto-placed cell is pushed PAST it:
+    // the grid grew from 31 rows to 46 and the hour rail slid away from the
+    // blocks it labels. Every cell carries its own row and column now.
+    const { container } = render(<ScheduleGrid columns={column([apt({ id: 'a' })])} />)
+    const grid = container.querySelector('div.grid') as HTMLElement
+    const placed = Array.from(grid.children).filter(
+      (c) => !!(c as HTMLElement).style.gridRow && !!(c as HTMLElement).style.gridColumn
+    )
+    expect(placed).toHaveLength(grid.children.length)
+  })
+
+  it('names the day and the meridiem in the block label', () => {
+    // Pinned, or the clock moves with whoever runs the suite.
+    vi.stubEnv('NEXT_PUBLIC_DISPLAY_TIMEZONE', 'UTC')
+    // The block's visible text is a bare "4:30" — unambiguous on screen,
+    // because the column header gives the day and the hour rail gives the half
+    // of the day. A screen reader gets neither, so the label must carry both.
+    render(
+      <ScheduleGrid
+        columns={column([
+          apt({
+            id: 'pm',
+            startTime: `${DAY}T16:30:00.000Z`,
+            endTime: `${DAY}T17:00:00.000Z`,
+            patient: { id: 'p-pm', name: 'Ada Lovelace' },
+          }),
+        ])}
+      />
+    )
+
+    const block = screen.getByLabelText(/Ada Lovelace at /)
+    const label = block.getAttribute('aria-label')
+    expect(label).toMatch(/PM/)
+    expect(label).toMatch(/Dec 14/)
+    // ...while the block itself stays compact.
+    expect(label).toContain('4:30 PM')
+    expect(block.textContent).toContain('4:30')
+    expect(block.textContent).not.toContain('PM')
+    vi.unstubAllEnvs()
+  })
+
+  it('labels the top of each hour only', () => {
+    render(<ScheduleGrid columns={column([])} />)
+    // The old grid labelled every 30-minute row, so the rail read
+    // "6 AM, 6 AM, 7 AM, 7 AM, ...".
+    expect(screen.getAllByText('6 AM')).toHaveLength(1)
+    expect(screen.getAllByText('7 AM')).toHaveLength(1)
+  })
+
   it('renders a visit that does not start on the half hour', () => {
     // 09:15 produces a fractional slot offset, which `top === rowIdx` never
     // matched, so this appointment used to be invisible.
