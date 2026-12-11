@@ -251,6 +251,25 @@ export default function AppointmentsPage() {
                     </div>
                   ),
                 },
+                // F3.1: every appointment says who the clinician is. The
+                // `party` column above shows the clinician ONLY to a patient
+                // viewer, so staff and doctors saw a list of visits with no
+                // clinician on it at all. Same wording as the front desk.
+                ...(isPatient
+                  ? []
+                  : [
+                      {
+                        key: 'clinician',
+                        header: 'Clinician',
+                        render: (apt: (typeof appointments)[number]) => (
+                          <p className="text-sm font-medium text-slate-700">
+                            {(apt as any).provider?.lastName
+                              ? `Dr. ${(apt as any).provider.lastName}`
+                              : 'Unassigned'}
+                          </p>
+                        ),
+                      },
+                    ]),
                 {
                   key: 'status',
                   header: 'Status',

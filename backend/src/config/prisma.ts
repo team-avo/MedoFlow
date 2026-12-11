@@ -75,6 +75,7 @@ export const CLINIC_SCOPED_MODELS = new Set([
   'GoogleCalendarEvent',
   'InventoryItem',
   'Invoice',
+  'FollowUpProposal',
   'Location',
   'Notification',
   'SiteLaunch',

@@ -110,6 +110,25 @@ describe('normalizeAnalysis', () => {
     )
   })
 
+  it('carries the agreed follow-up through, under any of its field names (F2)', () => {
+    const soap = { subjective: 'Tired', objective: 'Alert', assessment: 'Fatigue', plan: 'Rest' }
+    for (const key of ['followUp', 'follow_up', 'followup']) {
+      const a = normalizeAnalysis({
+        soap,
+        [key]: { intervalDays: 5, rawText: 'see you in five days' },
+      })
+      assert.deepEqual(a?.followUp, { intervalDays: 5, rawText: 'see you in five days' })
+    }
+  })
+
+  it('a note with no follow-up normalises to null, not a guess (F2)', () => {
+    const soap = { subjective: 'Tired', objective: 'Alert', assessment: 'Fatigue', plan: 'Rest' }
+    assert.equal(normalizeAnalysis({ soap })?.followUp, null)
+    assert.equal(normalizeAnalysis({ soap, followUp: 'soon' })?.followUp, null)
+    // An absurd interval is dropped rather than booking a real slot.
+    assert.equal(normalizeAnalysis({ soap, followUp: { intervalDays: 0 } })?.followUp, null)
+  })
+
   it('an all-empty note is unusable', () => {
     assert.equal(
       normalizeAnalysis({ soap: { subjective: '', objective: '', assessment: '', plan: '' } }),
@@ -157,6 +176,8 @@ describe('helpers', () => {
       'soap',
       'timeline',
       'orders',
+      // F2: the follow-up the provider and patient agreed out loud.
+      'followUp',
       'continuity',
       'patientSummary',
     ])

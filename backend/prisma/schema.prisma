@@ -200,6 +200,12 @@ enum RxProposalStatus {
   CANCELLED
 }
 
+enum FollowUpProposalStatus {
+  PENDING
+  CONFIRMED
+  DISMISSED
+}
+
 enum RxMatchStatus {
   MATCHED
   AMBIGUOUS
@@ -448,6 +454,7 @@ model Clinic {
   breakGlassGrants          BreakGlassGrant[]
   rxOrderProposals          RxOrderProposal[]
   rxOrderLines              RxOrderLine[]
+  followUpProposals         FollowUpProposal[]
   patientCommerceProfiles   PatientCommerceProfile[]
   clinicProfile             ClinicProfile?
   notifications             Notification[]
@@ -743,6 +750,7 @@ model User {
   patientPackages               PatientPackage[]           @relation("PatientPackages")
   patientSubscriptions          PatientSubscription[]      @relation("PatientSubscriptions")
   rxOrderProposals              RxOrderProposal[]          @relation("RxProposalPatient")
+  followUpProposals             FollowUpProposal[]         @relation("FollowUpProposalPatient")
   commerceProfiles              PatientCommerceProfile[]   @relation("PatientCommerceProfiles")
 
   @@index([customRoleId])
@@ -828,6 +836,7 @@ model Provider {
   commissionRules        CommissionRule[]
   commissionRecords      CommissionRecord[]
   rxOrderProposals       RxOrderProposal[]
+  followUpProposals      FollowUpProposal[]
   prescribedCartItems    CartItem[]                   @relation("CartItemPrescribedBy")
   scribeTemplate         ScribeTemplate?              @relation(fields: [scribeTemplateId], references: [id], onDelete: SetNull)
 
@@ -1457,6 +1466,7 @@ model AIScribeSession {
   clinic              Clinic               @relation(fields: [clinicId], references: [id], onDelete: Cascade)
   consultationSession ConsultationSession?
   rxOrderProposal     RxOrderProposal?
+  followUpProposal    FollowUpProposal?
 
   @@index([visitRecordId])
   @@index([providerId])
@@ -2111,6 +2121,45 @@ model RxOrderProposal {
   lines    RxOrderLine[]
 
   @@index([clinicId])
+  @@index([patientId])
+}
+
+/// F2: the follow-up visit the provider and patient agreed out loud, with the
+/// slot held for it until the note is approved. One per scribe session.
+///
+/// The hold is a plain SlotHold, so the existing advisory locks, in-lock
+/// availability re-validation and expiry sweep all apply unchanged.
+model FollowUpProposal {
+  id                String                  @id @default(cuid())
+  clinicId          String
+  aiScribeSessionId String                  @unique
+  appointmentId     String
+  patientId         String
+  providerId        String
+  /// Whole days from the visit to the proposal, as the scribe heard it.
+  intervalDays      Int
+  /// What was actually said. PHI: sealed by field-level encryption.
+  rawText           String?                 @db.Text
+  proposedStart     DateTime
+  proposedEnd       DateTime
+  /// The held slot, released when the proposal is confirmed or dismissed.
+  slotHoldId        String?
+  /// Set when booking failed, so the doctor can see why and retry.
+  lastError         String?                 @db.Text
+  status            FollowUpProposalStatus  @default(PENDING)
+  bookedAppointmentId String?
+  confirmedById     String?
+  confirmedAt       DateTime?
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+
+  clinic   Clinic          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  session  AIScribeSession @relation(fields: [aiScribeSessionId], references: [id], onDelete: Cascade)
+  provider Provider        @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  patient  User            @relation("FollowUpProposalPatient", fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@index([clinicId])
+  @@index([clinicId, status])
   @@index([patientId])
 }
 

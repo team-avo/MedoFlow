@@ -262,16 +262,36 @@ export function NewAppointmentDialog({
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             <fieldset className="space-y-2">
-              <div className="flex items-center justify-between">
-                <legend className="text-sm font-medium">Patient</legend>
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-brand"
-                  onClick={() => setPatientMode(patientMode === 'existing' ? 'new' : 'existing')}
-                >
-                  <UserPlus className="h-3.5 w-3.5" />
-                  {patientMode === 'existing' ? 'New patient' : 'Find an existing patient'}
-                </button>
+              <legend className="text-sm font-medium">Patient</legend>
+              {/* F3.3: this was ONE button whose label named where it would
+                  take you, so the screen never said which mode you were in.
+                  Two buttons, each showing its own state, is unambiguous. */}
+              <div
+                className="flex items-center gap-2"
+                role="group"
+                aria-label="How to choose the patient"
+              >
+                {(
+                  [
+                    ['existing', 'Select patient'],
+                    ['new', 'Add new patient'],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={patientMode === value}
+                    onClick={() => setPatientMode(value)}
+                    className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      patientMode === value
+                        ? 'border-brand bg-brand-soft text-brand-strong'
+                        : 'border-border text-slate-600 hover:bg-muted'
+                    }`}
+                  >
+                    {value === 'new' && <UserPlus className="h-3.5 w-3.5" />}
+                    {label}
+                  </button>
+                ))}
               </div>
               {patientMode === 'existing' ? (
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -289,9 +309,11 @@ export function NewAppointmentDialog({
                     onChange={(e) => setPatientId(e.target.value)}
                   >
                     <option value="">Select a patient</option>
+                    {/* F3.3: the e-mail is what distinguishes two patients
+                        with the same name; a name-only list could not. */}
                     {filteredPatients.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.name}
+                        {p.email ? `${p.name} — ${p.email}` : p.name}
                       </option>
                     ))}
                   </select>
@@ -330,185 +352,199 @@ export function NewAppointmentDialog({
               )}
             </fieldset>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <label htmlFor="appt-service" className="text-sm font-medium">
-                  Service
-                </label>
-                <select
-                  id="appt-service"
-                  className={selectClass}
-                  value={serviceId}
-                  onChange={(e) => {
-                    setServiceId(e.target.value)
-                    setSlot(null)
-                  }}
-                >
-                  <option value="">Select a service</option>
-                  {services.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.duration} min)
-                    </option>
-                  ))}
-                </select>
-                {services.length === 0 && (
-                  <p className="text-xs text-slate-500">
-                    No services yet. Add one under Commerce, Services.
-                  </p>
-                )}
-              </div>
-              <div className="space-y-1.5">
-                <label htmlFor="appt-provider" className="text-sm font-medium">
-                  Clinician
-                </label>
-                <select
-                  id="appt-provider"
-                  className={selectClass}
-                  value={effectiveProviderId}
-                  onChange={(e) => {
-                    setProviderId(e.target.value)
-                    setSlot(null)
-                  }}
-                  disabled={!serviceId}
-                >
-                  <option value="">Select a clinician</option>
-                  {eligibleProviders.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.firstName} {p.lastName}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <label htmlFor="appt-location" className="text-sm font-medium">
-                  Location
-                </label>
-                <select
-                  id="appt-location"
-                  className={selectClass}
-                  value={locationId}
-                  onChange={(e) => {
-                    setLocationId(e.target.value)
-                    setSlot(null)
-                  }}
-                >
-                  <option value="">Any location</option>
-                  {locations.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <label htmlFor="appt-date" className="text-sm font-medium">
-                  Date
-                </label>
-                <Input
-                  id="appt-date"
-                  type="date"
-                  value={date}
-                  min={dateKeyInZone()}
-                  onChange={(e) => {
-                    setDate(e.target.value)
-                    setSlot(null)
-                  }}
-                />
-              </div>
-            </div>
-
-            <fieldset className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <legend className="text-sm font-medium">Time</legend>
-                <button
-                  type="button"
-                  onClick={() => void pickWalkInNow()}
-                  disabled={!service || !effectiveProviderId}
-                  className="inline-flex items-center gap-1 rounded-full bg-brand px-3 py-1 text-xs font-semibold text-brand-foreground disabled:opacity-50"
-                >
-                  <Zap className="h-3.5 w-3.5" /> Walk-in, now
-                </button>
-              </div>
-              {!serviceId || !effectiveProviderId ? (
-                <p className="text-sm text-slate-600">
-                  Choose a service and clinician to see times.
-                </p>
-              ) : slotsLoading ? (
-                <p className="text-sm text-slate-600">Loading times…</p>
-              ) : slots.length === 0 ? (
-                <p className="text-sm text-slate-600">
-                  No open times on this date. &quot;Walk-in, now&quot; still books today.
-                </p>
-              ) : (
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                  {slots.map((s) => (
-                    <button
-                      key={s.start}
-                      type="button"
-                      aria-pressed={slot?.start === s.start}
-                      onClick={() => setSlot(s)}
-                      className={`rounded-md border px-2 py-1.5 text-sm ${
-                        slot?.start === s.start
-                          ? 'border-brand bg-brand-soft text-brand-strong'
-                          : 'border-border hover:bg-muted'
-                      }`}
+            {/* F3.3: service, clinician and time follow the patient rather
+                than sitting there inert, so the dialog reads as one order of
+                business instead of a wall of empty selects. */}
+            {!patientReady ? (
+              <p className="rounded-md border border-dashed border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
+                {patientMode === 'existing'
+                  ? 'Choose a patient, then pick a service, clinician and time.'
+                  : 'Enter a name and an email or phone, then pick a service, clinician and time.'}
+              </p>
+            ) : (
+              <>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <label htmlFor="appt-service" className="text-sm font-medium">
+                      Service
+                    </label>
+                    <select
+                      id="appt-service"
+                      className={selectClass}
+                      value={serviceId}
+                      onChange={(e) => {
+                        setServiceId(e.target.value)
+                        setSlot(null)
+                      }}
                     >
-                      {formatSlotTime(s.start, date)}
+                      <option value="">Select a service</option>
+                      {services.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.duration} min)
+                        </option>
+                      ))}
+                    </select>
+                    {services.length === 0 && (
+                      <p className="text-xs text-slate-500">
+                        No services yet. Add one under Commerce, Services.
+                      </p>
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor="appt-provider" className="text-sm font-medium">
+                      Clinician
+                    </label>
+                    <select
+                      id="appt-provider"
+                      className={selectClass}
+                      value={effectiveProviderId}
+                      onChange={(e) => {
+                        setProviderId(e.target.value)
+                        setSlot(null)
+                      }}
+                      disabled={!serviceId}
+                    >
+                      <option value="">Select a clinician</option>
+                      {eligibleProviders.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.firstName} {p.lastName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor="appt-location" className="text-sm font-medium">
+                      Location
+                    </label>
+                    <select
+                      id="appt-location"
+                      className={selectClass}
+                      value={locationId}
+                      onChange={(e) => {
+                        setLocationId(e.target.value)
+                        setSlot(null)
+                      }}
+                    >
+                      <option value="">Any location</option>
+                      {locations.map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {l.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor="appt-date" className="text-sm font-medium">
+                      Date
+                    </label>
+                    <Input
+                      id="appt-date"
+                      type="date"
+                      value={date}
+                      min={dateKeyInZone()}
+                      onChange={(e) => {
+                        setDate(e.target.value)
+                        setSlot(null)
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <fieldset className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <legend className="text-sm font-medium">Time</legend>
+                    <button
+                      type="button"
+                      onClick={() => void pickWalkInNow()}
+                      disabled={!service || !effectiveProviderId}
+                      className="inline-flex items-center gap-1 rounded-full bg-brand px-3 py-1 text-xs font-semibold text-brand-foreground disabled:opacity-50"
+                    >
+                      <Zap className="h-3.5 w-3.5" /> Walk-in, now
                     </button>
+                  </div>
+                  {!serviceId || !effectiveProviderId ? (
+                    <p className="text-sm text-slate-600">
+                      Choose a service and clinician to see times.
+                    </p>
+                  ) : slotsLoading ? (
+                    <p className="text-sm text-slate-600">Loading times…</p>
+                  ) : slots.length === 0 ? (
+                    <p className="text-sm text-slate-600">
+                      No open times on this date. &quot;Walk-in, now&quot; still books today.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                      {slots.map((s) => (
+                        <button
+                          key={s.start}
+                          type="button"
+                          data-testid="slot-option"
+                          aria-pressed={slot?.start === s.start}
+                          onClick={() => setSlot(s)}
+                          className={`rounded-md border px-2 py-1.5 text-sm ${
+                            slot?.start === s.start
+                              ? 'border-brand bg-brand-soft text-brand-strong'
+                              : 'border-border hover:bg-muted'
+                          }`}
+                        >
+                          {formatSlotTime(s.start, date)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {slot && (
+                    <p className="text-xs text-slate-600" data-testid="chosen-time">
+                      Booking {formatSlotTime(slot.start, date)}
+                    </p>
+                  )}
+                </fieldset>
+
+                <div className="flex flex-wrap items-center gap-4 text-sm">
+                  <span className="font-medium">Booked by</span>
+                  {(['WALK_IN', 'PHONE'] as const).map((s) => (
+                    <label key={s} className="flex items-center gap-1.5">
+                      <input
+                        type="radio"
+                        name="booking-source"
+                        checked={source === s}
+                        onChange={() => setSource(s)}
+                      />
+                      {s === 'WALK_IN' ? 'Walk-in' : 'Phone'}
+                    </label>
                   ))}
                 </div>
-              )}
-              {slot && (
-                <p className="text-xs text-slate-600" data-testid="chosen-time">
-                  Booking {formatSlotTime(slot.start, date)}
-                </p>
-              )}
-            </fieldset>
 
-            <div className="flex flex-wrap items-center gap-4 text-sm">
-              <span className="font-medium">Booked by</span>
-              {(['WALK_IN', 'PHONE'] as const).map((s) => (
-                <label key={s} className="flex items-center gap-1.5">
-                  <input
-                    type="radio"
-                    name="booking-source"
-                    checked={source === s}
-                    onChange={() => setSource(s)}
-                  />
-                  {s === 'WALK_IN' ? 'Walk-in' : 'Phone'}
-                </label>
-              ))}
-            </div>
+                <div className="flex flex-wrap items-center gap-4 text-sm">
+                  <span className="font-medium">Visit type</span>
+                  {(
+                    [
+                      ['IN_PERSON', 'In person'],
+                      ['VIRTUAL', 'Video visit'],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <label key={value} className="flex items-center gap-1.5">
+                      <input
+                        type="radio"
+                        name="visit-mode"
+                        checked={mode === value}
+                        onChange={() => setModeChoice(value)}
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
 
-            <div className="flex flex-wrap items-center gap-4 text-sm">
-              <span className="font-medium">Visit type</span>
-              {(
-                [
-                  ['IN_PERSON', 'In person'],
-                  ['VIRTUAL', 'Video visit'],
-                ] as const
-              ).map(([value, label]) => (
-                <label key={value} className="flex items-center gap-1.5">
-                  <input
-                    type="radio"
-                    name="visit-mode"
-                    checked={mode === value}
-                    onChange={() => setModeChoice(value)}
-                  />
-                  {label}
-                </label>
-              ))}
-            </div>
-
-            {service?.requirePrepayment && (
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={collectAtDesk}
-                  onChange={(e) => setCollectAtDesk(e.target.checked)}
-                />
-                Collect payment at the desk (otherwise the patient pays online first)
-              </label>
+                {service?.requirePrepayment && (
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={collectAtDesk}
+                      onChange={(e) => setCollectAtDesk(e.target.checked)}
+                    />
+                    Collect payment at the desk (otherwise the patient pays online first)
+                  </label>
+                )}
+              </>
             )}
 
             {error && (

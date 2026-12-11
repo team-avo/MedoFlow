@@ -30,6 +30,8 @@ export const ENCRYPTED_FIELDS: Readonly<Record<string, Readonly<Record<string, F
   FormResponse: { responses: 'j' },
   VoiceCall: { transcript: 'j', summary: 's' },
   RxOrderLine: { rawText: 's', dose: 's' },
+  // F2: what the provider and patient said about coming back.
+  FollowUpProposal: { rawText: 's' },
   PatientCommerceProfile: {
     shippingName: 's',
     shippingLine1: 's',

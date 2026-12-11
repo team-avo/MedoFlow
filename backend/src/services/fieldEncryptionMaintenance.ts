@@ -33,6 +33,7 @@ const HAS_CLINIC_ID = new Set([
   'FormResponse',
   'VoiceCall',
   'RxOrderLine',
+  'FollowUpProposal',
   'PatientCommerceProfile',
   'GoogleCalendarConnection',
 ])

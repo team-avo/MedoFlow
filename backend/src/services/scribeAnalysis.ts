@@ -13,6 +13,7 @@ import { AiError } from './ai/errors'
 import { PRIOR_VISITS_MARKER } from './ai/mock'
 import type { CallOptions, LlmProvider } from './ai/types'
 import { MAX_ORDERS, parseScribeOrders, type ScribeOrder } from './rxMappingService'
+import { parseScribeFollowUp, type ScribeFollowUp } from './followUpParse'
 
 export interface SoapDraft {
   subjective: string
@@ -40,6 +41,8 @@ export interface ScribeAnalysis {
   soap: SoapDraft
   timeline: ClinicalTimeline
   orders: ScribeOrder[]
+  /** F2: the follow-up visit agreed out loud, or null. */
+  followUp: ScribeFollowUp | null
   continuity: string | null
   patientSummary: PatientSummary
 }
@@ -64,6 +67,7 @@ export const ScribeAnalysisShape = z.object({
   orders: z.array(
     z.object({ name: z.string(), dose: z.string().nullable(), quantity: z.number().nullable() })
   ),
+  followUp: z.object({ intervalDays: z.number(), rawText: z.string().nullable() }).nullable(),
   continuity: z.string().nullable(),
   patientSummary: z.object({
     diagnosis: z.string(),
@@ -88,10 +92,11 @@ export function scribeJsonSchema(): Record<string, unknown> {
 export const OUTPUT_CONTRACT = `
 
 OUTPUT FORMAT: this replaces any output format described above. Return one JSON object only, no markdown, no commentary:
-{"soap":{"subjective":"","objective":"","assessment":"","plan":""},"timeline":{"symptoms":[],"duration":null,"assessment":null,"plan":[]},"orders":[{"name":"","dose":null,"quantity":1}],"continuity":null,"patientSummary":{"diagnosis":"","treatmentPlan":"","nextSteps":""}}
+{"soap":{"subjective":"","objective":"","assessment":"","plan":""},"timeline":{"symptoms":[],"duration":null,"assessment":null,"plan":[]},"orders":[{"name":"","dose":null,"quantity":1}],"followUp":null,"continuity":null,"patientSummary":{"diagnosis":"","treatmentPlan":"","nextSteps":""}}
 Rules:
 - soap: the clinical note, from what was said only. Never invent findings, vitals, results or doses. Write "Not discussed." for a section with no content.
 - orders: every product, supplement, topical or medication the provider recommended or prescribed in this visit. "name" without strength; "dose" is the strength as spoken (e.g. "400 mg", "5000 IU") or null; "quantity" is the whole number of packs or units (default 1). Use [] when there are none. Never add an order that was not said.
+- followUp: only when the provider and patient AGREED on coming back, and only when an interval was actually said ("see you in five days", "come back in two weeks"). "intervalDays" is the whole number of days from this visit; "rawText" quotes the words that said it. Use null when no follow-up was agreed, when no interval was given ("come back if it gets worse", "see you soon"), or when you are unsure. Never infer an interval that was not spoken.
 - continuity: when ${PRIOR_VISITS_MARKER} are given, one or two sentences on what changed since the most recent one; otherwise null. Do not copy prior notes into this visit's soap.
 - patientSummary: plain language for the patient, no jargon and no internal reasoning: what was found, what was recommended, what to do next.`
 
@@ -225,6 +230,7 @@ export function normalizeAnalysis(raw: Json): ScribeAnalysis | null {
       0,
       MAX_ORDERS
     ),
+    followUp: parseScribeFollowUp(field(raw, 'followUp', 'follow_up', 'followup')),
     continuity: asNullableText(field(raw, 'continuity'), 2000),
     patientSummary: {
       diagnosis: asText(field(summarySource, 'diagnosis')) ?? '',
