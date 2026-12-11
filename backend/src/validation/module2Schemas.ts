@@ -35,6 +35,24 @@ export const publicSlotHoldSchema = {
 
 export const slotHoldCreateSchema = publicSlotHoldSchema
 
+/**
+ * F2: the staff-side hold. clinicId comes from the session, never the body,
+ * and `holdUntil` lets a follow-up agreed mid-consultation keep its slot for
+ * the rest of the clinic day instead of three minutes.
+ */
+export const staffSlotHoldSchema = {
+  body: z.object({
+    providerId: cuidSchema,
+    serviceId: cuidSchema,
+    locationId: cuidSchema.optional(),
+    timezone: z.string().min(1, 'Timezone is required'),
+    startTime: isoStringSchema,
+    endTime: isoStringSchema,
+    patientId: cuidSchema.optional(),
+    holdUntil: isoStringSchema.optional(),
+  }),
+}
+
 export const appointmentCreateSchema = {
   body: z.object({
     clinicId: cuidSchema.optional(),

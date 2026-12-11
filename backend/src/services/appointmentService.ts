@@ -15,6 +15,7 @@ import * as auditService from './auditService'
 import * as waitlistService from './waitlistService'
 import * as packageUsageService from './packageUsageService'
 import * as membershipService from './membershipService'
+import * as slotHoldService from './slotHoldService'
 import { MIN_APPOINTMENT_DURATION_MINUTES, resolveAppointmentLifecycle } from './schedulingCore'
 
 import stripe from '../config/stripe'
@@ -1340,6 +1341,23 @@ export interface CalendarRangeParams {
   start: Date
   end: Date
 }
+
+/**
+ * F2: a staff-side slot hold, clinic-scoped from the session.
+ *
+ * Thin wrappers over slotHoldService so the controller does not reach past
+ * the service layer, and so the follow-up flow and the scribe screen share
+ * one entry point. The hold keeps slotHoldService's advisory lock and its
+ * in-lock availability re-validation, which throws 409 `invalid_slot`.
+ */
+export const createStaffSlotHold = async (input: slotHoldService.CreateSlotHoldInput) =>
+  slotHoldService.createSlotHold(input)
+
+export const releaseStaffSlotHold = async (
+  holdId: string,
+  clinicId: string,
+  performedById?: string
+) => slotHoldService.releaseSlotHold(holdId, clinicId, performedById)
 
 /**
  * F2: appointments for a calendar view.

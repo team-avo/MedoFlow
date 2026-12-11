@@ -302,10 +302,18 @@ describe('GET /appointments/availability (staff slots)', () => {
     // The public API keeps the go-live gate.
     const pub = await api(server.url, `/public/availability?clinicId=${pending.clinicId}&${qs}`)
     expect(pub.status).toBe(404)
-    // A provider (not a booker) can't use it.
+    // F2: a doctor may now read it too. They need their own open slots to
+    // propose a follow-up from the scribe screen; this was a 403 before.
     const providerToken = (await login(server.url, pending.users.provider.email)).accessToken
+    const asDoctor = await api(server.url, `/appointments/availability?${qs}`, {
+      token: providerToken,
+    })
+    expect(asDoctor.status, JSON.stringify(asDoctor.body)).toBe(200)
+    expect(asDoctor.body.data.slots.length).toBeGreaterThan(0)
+    // A patient still cannot.
+    const patientToken = (await login(server.url, pending.users.patient.email)).accessToken
     expect(
-      (await api(server.url, `/appointments/availability?${qs}`, { token: providerToken })).status
+      (await api(server.url, `/appointments/availability?${qs}`, { token: patientToken })).status
     ).toBe(403)
   })
 })

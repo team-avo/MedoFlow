@@ -266,6 +266,69 @@ const canSeeEveryCalendar = (req: Request): boolean => {
 }
 
 /**
+ * POST /appointments/slots/hold (F2)
+ *
+ * The only hold route until now was the public one, which is behind the
+ * go-live gate and takes clinicId from the body. A doctor proposing a
+ * follow-up from the scribe screen could not hold a slot at all. This one is
+ * authenticated and clinic-scoped from the session.
+ */
+export const createHold = asyncHandler(
+  async (req: Request, res: Response, _next: NextFunction): Promise<void> => {
+    const clinicId = req.clinicId
+    if (!clinicId) {
+      const err = new Error('Clinic context is required') as ApiError
+      err.statusCode = 400
+      err.code = 'validation_error'
+      throw err
+    }
+    const body = req.body as {
+      providerId: string
+      serviceId: string
+      locationId?: string | null
+      timezone: string
+      startTime: string
+      endTime: string
+      patientId?: string
+      holdUntil?: string
+    }
+
+    const hold = await appointmentService.createStaffSlotHold({
+      clinicId,
+      providerId: body.providerId,
+      serviceId: body.serviceId,
+      locationId: body.locationId ?? null,
+      timezone: body.timezone,
+      startTime: new Date(body.startTime),
+      endTime: new Date(body.endTime),
+      ...(body.patientId ? { patientId: body.patientId } : {}),
+      performedById: req.user!.id,
+      ...(body.holdUntil ? { expiresAt: new Date(body.holdUntil) } : {}),
+    })
+    successResponse(res, 201, 'Slot hold created', { hold })
+  }
+)
+
+/** DELETE /appointments/slots/hold/:holdId (F2) */
+export const releaseHold = asyncHandler(
+  async (req: Request, res: Response, _next: NextFunction): Promise<void> => {
+    const clinicId = req.clinicId
+    if (!clinicId) {
+      const err = new Error('Clinic context is required') as ApiError
+      err.statusCode = 400
+      err.code = 'validation_error'
+      throw err
+    }
+    const released = await appointmentService.releaseStaffSlotHold(
+      req.params.holdId as string,
+      clinicId,
+      req.user!.id
+    )
+    successResponse(res, 200, released ? 'Slot hold released' : 'Slot hold not found', { released })
+  }
+)
+
+/**
  * F2: one calendar endpoint for every role.
  *
  * A doctor is pinned to their own appointments whatever they ask for. Admins,

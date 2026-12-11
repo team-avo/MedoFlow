@@ -11,6 +11,7 @@ import {
   appointmentRecurringSchema,
   appointmentRescheduleSchema,
   appointmentSeriesCancelSchema,
+  staffSlotHoldSchema,
 } from '../validation/module2Schemas'
 
 const router = Router()
@@ -34,11 +35,33 @@ router.post(
 
 // CTO-24: open slots for staff booking from the dashboard (not behind the
 // go-live gate, unlike /public/availability).
+// F2: PROVIDER joins the list. A doctor proposing a follow-up from the scribe
+// screen has to see their own open slots, and got 403 here before.
 router.get(
   '/availability',
-  authorizeRolesOrPermission([Role.FRONT_DESK], 'appointments.create'),
+  authorizeRolesOrPermission([Role.FRONT_DESK, Role.PROVIDER], 'appointments.create'),
   setClinicFromUser,
   publicController.getStaffAvailability
+)
+
+// F2: authenticated slot holds. The only hold route was the public one, which
+// is behind the go-live gate and takes clinicId from the body, so a doctor
+// could not hold a slot for an agreed follow-up at all.
+router.post(
+  '/slots/hold',
+  authorizeRolesOrPermission([Role.FRONT_DESK, Role.PROVIDER], 'appointments.create'),
+  setClinicFromUser,
+  requireClinic,
+  validateRequest(staffSlotHoldSchema),
+  appointmentController.createHold
+)
+
+router.delete(
+  '/slots/hold/:holdId',
+  authorizeRolesOrPermission([Role.FRONT_DESK, Role.PROVIDER], 'appointments.create'),
+  setClinicFromUser,
+  requireClinic,
+  appointmentController.releaseHold
 )
 
 router.post(
