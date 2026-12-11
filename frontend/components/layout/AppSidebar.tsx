@@ -63,14 +63,15 @@ const patientSections: SidebarSection[] = [
 // formerly labelled "Queue". The old Google Meet "Video Room" is gone: video
 // and AI Scribe start from the appointment itself. Doctors don't build carts
 // by hand, so there's no Store tab; Rx to cart comes from the scribe.
-// The calendar view (/dashboard/provider/calendar) is reachable from the
-// dashboard's "Full Calendar" link.
+// Calendar (/dashboard/calendar) is one route for every role: a doctor sees
+// their own day or week, an admin and front desk see every doctor's (F2).
 const providerSections: SidebarSection[] = [
   {
     title: 'Clinical',
     items: [
       { href: '/dashboard', label: 'Overview', icon: LayoutDashboard },
       { href: '/dashboard/appointments', label: 'Appointments', icon: ClipboardList },
+      { href: '/dashboard/calendar', label: 'Calendar', icon: Calendar },
     ],
   },
   {
@@ -105,6 +106,7 @@ const superAdminSections: SidebarSection[] = [
     items: [
       { href: '/dashboard/patients', label: 'Patients', icon: Users },
       { href: '/dashboard/appointments', label: 'Appointments', icon: ClipboardList },
+      { href: '/dashboard/calendar', label: 'Calendar', icon: Calendar },
     ],
   },
   {
@@ -161,6 +163,7 @@ const frontDeskSections: SidebarSection[] = [
     title: 'Clinical',
     items: [
       { href: '/dashboard/appointments', label: 'Appointments', icon: ClipboardList },
+      { href: '/dashboard/calendar', label: 'Calendar', icon: Calendar },
       { href: '/dashboard/patients', label: 'Patients', icon: Users },
     ],
   },

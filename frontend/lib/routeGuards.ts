@@ -137,6 +137,17 @@ export function dashboardRedirect(user: GuardUser | null, pathname: string): str
   ) {
     return '/dashboard'
   }
+  // F2 calendar: the clinical roles only. A doctor sees their own schedule,
+  // an admin or front desk every doctor's; accounting and marketing have no
+  // business in a schedule full of patient names. STAFF is allowed through
+  // here because custom roles that book appointments need it — the API
+  // checks the permission itself.
+  if (
+    matches(pathname, '/dashboard/calendar') &&
+    !['PROVIDER', 'SUPER_ADMIN', 'FRONT_DESK', 'STAFF'].includes(user.role)
+  ) {
+    return '/dashboard'
+  }
   // Website builder (Component 8): same roles the /site API allows:
   // editors are owners + marketing; enquiries (PHI) owners + front desk;
   // domains owners only.

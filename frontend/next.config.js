@@ -7,6 +7,13 @@ const nextConfig = {
   outputFileTracingRoot: path.join(__dirname, '..'),
   async redirects() {
     return [
+      // F2: one calendar route now serves every role (a doctor sees their own,
+      // an admin every doctor's), so the provider-only path forwards to it.
+      {
+        source: '/dashboard/provider/calendar',
+        destination: '/dashboard/calendar',
+        permanent: false,
+      },
       // CTO-02 removed the "Video Room" tab; CTO-37 moved the Google OAuth
       // callback to /dashboard/settings/integrations/callback/google-calendar,
       // so nothing arrives here any more and the redirect is unconditional.

@@ -296,7 +296,7 @@ function ProviderDashboardContent() {
               variant="outline"
               className="border-[#E5E7EB] bg-white text-[#1E3A5F] hover:bg-[#FAFAFA]"
             >
-              <Link href="/dashboard/provider/calendar">Full Calendar</Link>
+              <Link href="/dashboard/calendar">Full Calendar</Link>
             </AppButton>
           </AppCardHeader>
           <AppCardContent className="p-0">
@@ -448,7 +448,7 @@ function ProviderDashboardContent() {
             <AppCardContent className="p-0">
               <div className="grid grid-cols-1 divide-y divide-slate-100">
                 <QuickLink
-                  href="/dashboard/provider/calendar"
+                  href="/dashboard/calendar"
                   icon={Calendar}
                   label="My Schedule"
                   tint="bg-[#EEF2FF] text-[#6366F1]"
