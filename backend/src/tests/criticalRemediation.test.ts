@@ -211,6 +211,12 @@ test('expired consultation token is rotated when session is reopened', async () 
       providerId: 'provider-1',
       patientId: 'patient-1',
       status: 'CONFIRMED',
+      // F3.4: the consultation window is the visit's own day, so the stub
+      // needs a real date. This test is about an expired JOIN TOKEN on a
+      // current visit, so "now" is what it means.
+      startTime: new Date(),
+      endTime: new Date(Date.now() + 30 * 60_000),
+      timezone: 'UTC',
     })
     ;(prisma.consultationSession.findFirst as any) = async () => ({
       id: 'session-1',

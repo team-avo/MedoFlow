@@ -16,6 +16,8 @@ import * as visitService from './visitService'
 import { getScribeAi, getScribeAiConfig } from './ai/registry'
 import { isAiError } from './ai/errors'
 import { parseSpeakerTurns, type SpeakerTurn } from './ai/speakerTurns'
+import * as jaasService from './jaasService'
+import { consultationClosedReason, CONSULTATION_OPEN_STATUSES } from './consultationAccess'
 
 // ---------------------------------------------------------------------------
 // State machine helpers
@@ -49,10 +51,16 @@ export function isValidRecordingTransition(from: string, to: string): boolean {
   return VALID_RECORDING_TRANSITIONS[from]?.includes(to) ?? false
 }
 
-function throwApi(message: string, statusCode: number, code?: string): never {
+function throwApi(
+  message: string,
+  statusCode: number,
+  code?: string,
+  extra?: Pick<ApiError, 'providerName'>
+): never {
   const err = new Error(message) as ApiError
   err.statusCode = statusCode
   if (code) err.code = code
+  if (extra?.providerName) err.providerName = extra.providerName
   throw err
 }
 
@@ -119,13 +127,27 @@ export const createOrGetSession = async (
     throwApi('Appointment not found', 404)
   }
   if (appointment.providerId !== providerId) {
-    throwApi('Access denied: appointment belongs to another provider', 403, 'forbidden')
-  }
-  if (!['CONFIRMED', 'COMPLETED'].includes(appointment.status)) {
+    // F3.2: "appointment belongs to another provider" told the doctor nothing.
+    // The provider row is already loaded above, so naming them is free.
+    const providerName = jaasService.providerDisplayName(appointment.provider)
     throwApi(
-      'Appointment must be confirmed or completed to start a consultation',
-      400,
-      'invalid_state'
+      `This appointment is ${providerName}'s. Only the clinician on an appointment can open its consultation room.`,
+      403,
+      'forbidden',
+      { providerName }
+    )
+  }
+  // F3.4: a visit from a previous day must not open a room or mint a fresh
+  // 24-hour join token. The window closes at the end of the visit's own day,
+  // so a consultation that overruns its slot is never cut off.
+  const closedReason = consultationClosedReason(appointment)
+  if (closedReason) {
+    throwApi(
+      closedReason,
+      !CONSULTATION_OPEN_STATUSES.includes(appointment.status as 'CONFIRMED') ? 400 : 403,
+      !CONSULTATION_OPEN_STATUSES.includes(appointment.status as 'CONFIRMED')
+        ? 'invalid_state'
+        : 'consultation_window_closed'
     )
   }
 
@@ -256,6 +278,9 @@ export const getSessionByToken = async (joinToken: string) => {
             status: true,
             meetLink: true,
             mode: true,
+            // F3.4: the consultation window closes at the end of the visit's
+            // own day, which needs the clinic's zone.
+            timezone: true,
           },
         },
         provider: { select: { firstName: true, lastName: true } },

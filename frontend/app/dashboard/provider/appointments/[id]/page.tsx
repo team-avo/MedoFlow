@@ -21,6 +21,7 @@ import {
   AlertCircle,
 } from 'lucide-react'
 import { formatDateTime } from '@/lib/timezone'
+import { canOpenConsultation, consultationClosedReason } from '@/lib/consultationAccess'
 import {
   getAppointmentById,
   getPatientEntitlements,
@@ -162,6 +163,12 @@ export default function ProviderAppointmentDetailPage() {
     )
   }
 
+  // F3.4: a past visit's consultation room is closed. The server refuses it;
+  // this stops the UI offering buttons that can only fail. Writing the note up
+  // is NOT blocked — the AI Scribe console below stays reachable.
+  const roomOpen = canOpenConsultation(appointment)
+  const roomClosedReason = consultationClosedReason(appointment)
+
   const patientName = (appointment as any).patient?.name ?? 'Patient'
   const patientEmail = (appointment as any).patient?.email ?? null
   const serviceDuration = (appointment.service as any)?.duration
@@ -182,17 +189,30 @@ export default function ProviderAppointmentDetailPage() {
                 Back
               </button>
               <div className="flex flex-wrap items-center gap-2">
-                <AppButton
-                  variant="outline"
-                  size="sm"
-                  className="rounded-full border-white/25 bg-white/5 text-white hover:bg-white/15"
-                  asChild
-                >
-                  <Link href={`/dashboard/provider/appointments/${id}/consultation`}>
+                {roomOpen ? (
+                  <AppButton
+                    variant="outline"
+                    size="sm"
+                    className="rounded-full border-white/25 bg-white/5 text-white hover:bg-white/15"
+                    asChild
+                  >
+                    <Link href={`/dashboard/provider/appointments/${id}/consultation`}>
+                      <Video className="mr-2 h-4 w-4" />
+                      Join Virtual Room
+                    </Link>
+                  </AppButton>
+                ) : (
+                  <AppButton
+                    variant="outline"
+                    size="sm"
+                    disabled
+                    title={roomClosedReason ?? undefined}
+                    className="rounded-full border-white/25 bg-white/5 text-white"
+                  >
                     <Video className="mr-2 h-4 w-4" />
-                    Join Virtual Room
-                  </Link>
-                </AppButton>
+                    Consultation closed
+                  </AppButton>
+                )}
                 <AppButton
                   onClick={() => setRecordSheetOpen(true)}
                   size="sm"
@@ -271,20 +291,27 @@ export default function ProviderAppointmentDetailPage() {
                       Medoflow AI Scribe listens to your consultation and drafts the SOAP note while
                       you focus on the patient.
                     </p>
+                    {roomClosedReason && (
+                      <p className="relative mx-auto mt-4 max-w-md rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">
+                        {roomClosedReason} You can still write the note up by hand.
+                      </p>
+                    )}
                     <div className="relative mt-6 flex flex-wrap items-center justify-center gap-3">
-                      <AppButton
-                        size="lg"
-                        className="rounded-full bg-gradient-to-r from-[#0D9488] to-[#14B8A6] px-8 text-white shadow-md shadow-[#14B8A6]/30 hover:from-[#0F766E] hover:to-[#0D9488]"
-                        asChild
-                      >
-                        <Link
-                          href={`/dashboard/provider/appointments/${id}/consultation`}
-                          className="inline-flex items-center gap-2"
+                      {roomOpen && (
+                        <AppButton
+                          size="lg"
+                          className="rounded-full bg-gradient-to-r from-[#0D9488] to-[#14B8A6] px-8 text-white shadow-md shadow-[#14B8A6]/30 hover:from-[#0F766E] hover:to-[#0D9488]"
+                          asChild
                         >
-                          <Activity className="h-4 w-4" />
-                          Enter Consultation Room
-                        </Link>
-                      </AppButton>
+                          <Link
+                            href={`/dashboard/provider/appointments/${id}/consultation`}
+                            className="inline-flex items-center gap-2"
+                          >
+                            <Activity className="h-4 w-4" />
+                            Enter Consultation Room
+                          </Link>
+                        </AppButton>
+                      )}
                       <AppButton
                         size="lg"
                         variant="outline"
@@ -310,7 +337,7 @@ export default function ProviderAppointmentDetailPage() {
                             Edit manually
                           </AppButton>
                         )}
-                        {!visitRecord.isFinalized && (
+                        {!visitRecord.isFinalized && roomOpen && (
                           <AppButton variant="outline" size="sm" className="rounded-full" asChild>
                             <Link href={`/dashboard/provider/appointments/${id}/consultation`}>
                               Resume Scribe

@@ -10,6 +10,7 @@ import * as auditService from '../services/auditService'
 import { logRead } from '../services/auditService'
 import { trackUsage } from '../services/usageAnalytics/usageAnalytics'
 import { Role } from '@prisma/client'
+import { canOpenConsultation, consultationClosedReason } from '../services/consultationAccess'
 
 // ---------------------------------------------------------------------------
 // Scope helpers
@@ -108,8 +109,19 @@ export const getVideoTokenByJoinToken = asyncHandler(
       status: string
       meetingRoomName: string | null
       patient: { id: string; name: string | null } | null
+      appointment: {
+        startTime: Date
+        endTime: Date
+        status: string
+        timezone?: string | null
+      } | null
     }
     if (CALL_CLOSED_STATUSES.has(session.status)) {
+      throw apiError('This consultation has ended', 410, 'consultation_ended')
+    }
+    // F3.4: the link stops working after the visit's own day, so a stale
+    // link cannot reopen a finished consultation.
+    if (session.appointment && !canOpenConsultation(session.appointment)) {
       throw apiError('This consultation has ended', 410, 'consultation_ended')
     }
     if (!jaasService.isOwnRoom(session.meetingRoomName)) {
@@ -347,10 +359,22 @@ export const createVideoRoom = asyncHandler(
 
     const session = await prisma.consultationSession.findUnique({
       where: { id: sessionId, clinicId },
-      include: { provider: { select: { lastName: true } } },
+      include: {
+        provider: { select: { lastName: true } },
+        appointment: {
+          select: { startTime: true, endTime: true, status: true, timezone: true },
+        },
+      },
     })
     if (!session || session.providerId !== providerId) {
       throw apiError('Consultation session not found', 404)
+    }
+    // F3.4: without this, a long-past consultation could be reopened — and
+    // worse, the stale-session branch below resets status to READY, which
+    // un-ends it and hands it a fresh recording slot.
+    const closed = session.appointment ? consultationClosedReason(session.appointment) : null
+    if (closed) {
+      throw apiError(closed, 403, 'consultation_window_closed')
     }
 
     const isStale =
@@ -416,6 +440,9 @@ export const getVideoToken = asyncHandler(
       include: {
         provider: { select: { userId: true, lastName: true } },
         patient: { select: { name: true } },
+        appointment: {
+          select: { startTime: true, endTime: true, status: true, timezone: true },
+        },
       },
     })
     const isPatient = !!session && user.role === Role.PATIENT && session.patientId === user.id
@@ -425,6 +452,12 @@ export const getVideoToken = asyncHandler(
       throw apiError('Consultation session not found', 404)
     }
     if (CALL_CLOSED_STATUSES.has(session.status) && isPatient) {
+      throw apiError('This consultation has ended', 410, 'consultation_ended')
+    }
+    // F3.4: the closed-status check above only ever blocked patients, so a
+    // provider could rejoin a finished call indefinitely. The day window
+    // applies to both.
+    if (session.appointment && !canOpenConsultation(session.appointment)) {
       throw apiError('This consultation has ended', 410, 'consultation_ended')
     }
     if (!jaasService.isOwnRoom(session.meetingRoomName)) {
