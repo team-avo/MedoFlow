@@ -61,6 +61,7 @@ export const CLINIC_SCOPED_MODELS = new Set([
   'Cart',
   'CatalogImport',
   'CatalogImportRow',
+  'AppointmentLinkToken',
   'CheckoutLinkToken',
   'ClinicAgreement',
   'ClinicProfile',

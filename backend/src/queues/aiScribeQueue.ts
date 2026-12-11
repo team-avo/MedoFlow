@@ -16,6 +16,7 @@ import { Queue, UnrecoverableError, Worker } from 'bullmq'
 import prisma from '../config/prisma'
 import * as storageService from '../services/storageService'
 import * as rxCartService from '../services/rxCartService'
+import * as followUpProposalService from '../services/followUpProposalService'
 import * as auditService from '../services/auditService'
 import { buildPriorDigest } from '../services/longitudinalService'
 import { generateAnalysis, labelSpeakers, resolveBasePrompt } from '../services/scribeAnalysis'
@@ -190,6 +191,21 @@ export async function processAiScribeJob(job: ScribeJob, signal?: AbortSignal): 
     await rxCartService.upsertProposalForSession(sessionId, session.clinicId, analysis.orders)
   } catch (err) {
     logStructured('Rx proposal failed', { sessionId, code: safeFailureMessage(err).code })
+  }
+
+  // 4b. F2: the follow-up the consultation agreed, held on the doctor's own
+  //     calendar so the slot is still there when they approve the note. Same
+  //     contract as the Rx step above and for the same reason: a scheduling
+  //     failure must never cost the clinical record, so this runs before the
+  //     DRAFT_GENERATED flip and swallows its own errors.
+  try {
+    await followUpProposalService.upsertProposalForSession(
+      sessionId,
+      session.clinicId,
+      analysis.followUp
+    )
+  } catch (err) {
+    logStructured('Follow-up proposal failed', { sessionId, code: safeFailureMessage(err).code })
   }
 
   await prisma.aIScribeSession.update({

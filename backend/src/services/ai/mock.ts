@@ -57,6 +57,10 @@ export function mockAnalysis(userPrompt: string): Record<string, unknown> {
       { name: 'Vitamin D3', dose: '5000 IU', quantity: 1 },
       { name: 'Magnesium glycinate', dose: '400 mg', quantity: 2 },
     ],
+    // F2: the transcript's last line agrees a recheck in six weeks. The mock
+    // answers the output contract in full, so the follow-up path is exercised
+    // by every integration test that drafts a note.
+    followUp: { intervalDays: 42, rawText: 'Let us recheck in six weeks.' },
     continuity: hasPrior ? 'Since the last visit: fatigue is improving on the same plan.' : null,
     patientSummary: {
       diagnosis: 'Your tiredness is getting better.',

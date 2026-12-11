@@ -293,16 +293,24 @@ export const approve = asyncHandler(
     const sessionId = req.params.id as string
     const { providerId, clinicId } = await providerScope(req)
 
-    const { rxConfirmation, sendToPatient, draft, patientSummary } = (req.body ?? {}) as Pick<
-      aiScribeService.ApproveOptions,
-      'rxConfirmation' | 'sendToPatient' | 'draft' | 'patientSummary'
-    >
+    const { rxConfirmation, followUpConfirmation, sendToPatient, draft, patientSummary } =
+      (req.body ?? {}) as Pick<
+        aiScribeService.ApproveOptions,
+        'rxConfirmation' | 'followUpConfirmation' | 'sendToPatient' | 'draft' | 'patientSummary'
+      >
     const session = await aiScribeService.approveDraft(
       sessionId,
       providerId,
       clinicId,
       req.user!.id,
-      { rxConfirmation, sendToPatient, draft, patientSummary, ...requestMeta(req) }
+      {
+        rxConfirmation,
+        followUpConfirmation,
+        sendToPatient,
+        draft,
+        patientSummary,
+        ...requestMeta(req),
+      }
     )
     const message = sendToPatient
       ? 'Note approved and sent to the patient'

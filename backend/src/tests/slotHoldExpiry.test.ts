@@ -13,6 +13,7 @@ import {
   resolveHoldExpiry,
   MAX_HOLD_DURATION_MS,
 } from '../services/slotHoldService'
+import { followUpHoldExpiry, MIN_FOLLOW_UP_HOLD_MS } from '../services/followUpProposalService'
 
 const THREE_MINUTES_MS = 3 * 60 * 1000
 
@@ -79,5 +80,38 @@ describe('endOfClinicDay', () => {
     expect(endOfClinicDay(start, null).getTime()).toBe(utcEnd)
     expect(endOfClinicDay(start, '   ').getTime()).toBe(utcEnd)
     expect(endOfClinicDay(start, 'Mars/Olympus_Mons').getTime()).toBe(utcEnd)
+  })
+})
+
+describe('followUpHoldExpiry', () => {
+  it('runs to the end of today in the clinic zone', () => {
+    const now = new Date('2026-12-11T04:00:00.000Z') // 09:30 in Kolkata
+    const until = followUpHoldExpiry('Asia/Kolkata', now)
+    const local = DateTime.fromJSDate(until, { zone: 'Asia/Kolkata' })
+    expect(local.toISODate()).toBe('2026-12-11')
+    expect(local.hour).toBe(23)
+  })
+
+  it('is measured from now, not from the visit being followed up', () => {
+    // The bug this pins: a note written up the next morning (or days later)
+    // measured the expiry from the visit's own day, which is in the past, so
+    // the hold fell back to the three-minute patient default and was swept
+    // before the doctor ever saw it.
+    const now = new Date('2026-12-11T10:00:00.000Z')
+    expect(followUpHoldExpiry('UTC', now).getTime()).toBeGreaterThan(now.getTime())
+  })
+
+  it('keeps a floor, so a late-night note still gets a usable hold', () => {
+    const lateNight = new Date('2026-12-11T23:50:00.000Z')
+    const until = followUpHoldExpiry('UTC', lateNight)
+    expect(until.getTime() - lateNight.getTime()).toBe(MIN_FOLLOW_UP_HOLD_MS)
+  })
+
+  it('never asks for more than the hold ceiling allows', () => {
+    for (const zone of ['UTC', 'Asia/Kolkata', 'America/Los_Angeles', 'Pacific/Kiritimati']) {
+      const now = new Date('2026-12-11T00:05:00.000Z')
+      const until = followUpHoldExpiry(zone, now)
+      expect(resolveHoldExpiry(until, now.getTime()).getTime()).toBe(until.getTime())
+    }
   })
 })

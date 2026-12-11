@@ -459,6 +459,7 @@ model Clinic {
   clinicProfile             ClinicProfile?
   notifications             Notification[]
   checkoutLinkTokens        CheckoutLinkToken[]
+  appointmentLinkTokens     AppointmentLinkToken[]
   siteLaunch                SiteLaunch?
   storeConnections          StoreConnection[]
   catalogImports            CatalogImport[]
@@ -2250,6 +2251,25 @@ model Notification {
 /// A patient's checkout link for a cart built from the AI scribe (CTO-32).
 /// Only a hash of the token is stored. The link needs the patient to sign in
 /// as the cart's own patient; it expires after 72 hours.
+/// F2: the patient's own link to cancel or rebook a follow-up. Only a
+/// SHA-256 hash of the token is stored, and only the owning patient may open it.
+model AppointmentLinkToken {
+  id            String    @id @default(cuid())
+  clinicId      String
+  appointmentId String
+  patientId     String
+  tokenHash     String    @unique
+  expiresAt     DateTime
+  /// First time the patient opened it.
+  usedAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@index([clinicId])
+  @@index([appointmentId])
+}
+
 model CheckoutLinkToken {
   id        String    @id @default(cuid())
   clinicId  String

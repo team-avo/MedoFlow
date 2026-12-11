@@ -45,6 +45,11 @@ import {
   rxApproval,
   type RxSelection,
 } from '@/components/rxCart/DetectedProductsPanel'
+import {
+  FollowUpPanel,
+  followUpApproval,
+  type FollowUpSelection,
+} from '@/components/followUp/FollowUpPanel'
 
 const SOAP_FIELDS: Array<{ key: keyof SoapDraft; label: string }> = [
   { key: 'subjective', label: 'Subjective' },
@@ -69,11 +74,15 @@ const hasText = (o: object) => Object.values(o).some((v) => typeof v === 'string
 export function approveBlockedReason(
   soap: SoapDraft,
   summary: PatientSummary,
-  rx: ReturnType<typeof rxApproval>
+  rx: ReturnType<typeof rxApproval>,
+  // F2: optional so the existing callers and tests keep working; a visit with
+  // no follow-up passes nothing and is never blocked by one.
+  followUp?: ReturnType<typeof followUpApproval>
 ): string | null {
   if (!hasText(soap)) return 'Write the clinical note before approving'
   if (!hasText(summary)) return 'Write the patient summary before sending it'
   if (!rx.ok) return rx.reason
+  if (followUp && !followUp.ok) return followUp.reason
   return null
 }
 
@@ -100,6 +109,7 @@ export function ScribeReviewPanel({
     ...(session.patientSummary ?? {}),
   })
   const [rxSelection, setRxSelection] = React.useState<RxSelection | null>(null)
+  const [followUpSelection, setFollowUpSelection] = React.useState<FollowUpSelection | null>(null)
 
   // A new draft from the server (regenerated, simulated) replaces local edits,
   // and its detected products replace the old lines (new ids).
@@ -108,6 +118,7 @@ export function ScribeReviewPanel({
     setSoap(session.aiDraft ?? EMPTY_SOAP)
     setSummary({ ...EMPTY_SUMMARY, ...(session.patientSummary ?? {}) })
     void queryClient.invalidateQueries({ queryKey: ['rx-cart', 'proposal', session.id] })
+    void queryClient.invalidateQueries({ queryKey: ['follow-up', 'proposal', session.id] })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftVersion])
 
@@ -115,7 +126,8 @@ export function ScribeReviewPanel({
     (session.status === 'DRAFT_GENERATED' || session.status === 'EDITED') &&
     !session.visitRecord?.isFinalized
   const rx = rxApproval(rxSelection)
-  const blocked = approveBlockedReason(soap, summary, rx)
+  const followUp = followUpApproval(followUpSelection)
+  const blocked = approveBlockedReason(soap, summary, rx, followUp)
 
   const save = useMutation({
     mutationFn: () => updateDraft(session.id, { ...soap, patientSummary: summary }),
@@ -139,8 +151,10 @@ export function ScribeReviewPanel({
   const approve = useMutation({
     mutationFn: () => {
       if (!rx.ok) throw new Error(rx.reason)
+      if (!followUp.ok) throw new Error(followUp.reason)
       return approveSession(session.id, {
         rxConfirmation: rx.rxConfirmation,
+        followUpConfirmation: followUp.followUpConfirmation,
         sendToPatient: true,
         draft: soap,
         patientSummary: summary,
@@ -151,6 +165,7 @@ export function ScribeReviewPanel({
       // CTO-32/33: what was not stocked, and the patient's checkout link.
       if (approved.rxCart) queryClient.setQueryData(lastSendKey(session.id), approved.rxCart)
       queryClient.invalidateQueries({ queryKey: ['rx-cart', 'proposal'] })
+      queryClient.invalidateQueries({ queryKey: ['follow-up', 'proposal'] })
       queryClient.invalidateQueries({ queryKey: ['visit-history', session.visitRecordId] })
       const sent = approved.rxCart?.cartItemIds.length ?? 0
       toast.success(
@@ -271,6 +286,12 @@ export function ScribeReviewPanel({
         sessionId={session.id}
         disabled={busy || !canEdit}
         onSelectionChange={setRxSelection}
+      />
+
+      <FollowUpPanel
+        sessionId={session.id}
+        disabled={busy || !canEdit}
+        onSelectionChange={setFollowUpSelection}
       />
 
       {canEdit && (

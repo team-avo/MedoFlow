@@ -10,6 +10,7 @@ import { scribeEgressProblems } from '../services/ai/egressPolicy'
 import { videoConfigProblems } from '../services/jaasService'
 import { usageAnalyticsConfigProblems } from '../services/usageAnalytics/config'
 import { googleCalendarConfigProblems } from '../services/googleCalendar/config'
+import { messagingConfigProblems } from '../services/messaging/config'
 
 /**
  * Configuration problems found at boot. `fatal` entries stop a production
@@ -140,6 +141,11 @@ export const collectEnvProblems = (env: NodeJS.ProcessEnv = process.env): EnvPro
     }
   }
   for (const p of googleCalendarConfigProblems(env)) problems.push(p)
+
+  // F2: patient SMS. Half-configured warns and degrades to email or the
+  // log channel; sending real SMS in production needs the PHI policy said
+  // out loud, because Twilio is not BAA-covered by default.
+  for (const p of messagingConfigProblems(env)) problems.push(p)
   if (env.SQUARE_ENV && !['sandbox', 'production'].includes(env.SQUARE_ENV.trim().toLowerCase())) {
     warn('SQUARE_ENV must be "sandbox" or "production"')
   }

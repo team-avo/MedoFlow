@@ -42,6 +42,26 @@ async function sendEmail(params: {
   })
 }
 
+/**
+ * F2: a short plain-text message, for the messaging channel's email adapter.
+ *
+ * No template and no marketing wrapper: the body is composed once in
+ * services/messaging/templates.ts so that one place can be audited for what
+ * it is allowed to say.
+ */
+export async function sendPlainMessage(params: {
+  to: string
+  subject: string
+  text: string
+}): Promise<void> {
+  await sendEmail({
+    to: params.to,
+    subject: params.subject,
+    text: params.text,
+    html: `<p>${params.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br/>')}</p>`,
+  })
+}
+
 export async function sendAppointmentConfirmation(params: {
   to: string
   patientName: string
