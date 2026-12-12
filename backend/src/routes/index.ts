@@ -22,12 +22,14 @@ import googleCalendarRoutes from './googleCalendar'
 import staffRoutes from './staff'
 import notificationRoutes from './notifications'
 import checkoutLinkRoutes from './checkoutLinks'
+import appointmentLinkRoutes from './appointmentLinks'
 import consultationRoutes, { appointmentConsultationRouter } from './consultations'
 
 import productRoutes from './products'
 import storeConnectionRoutes from './storeConnections'
 import catalogImportRoutes from './catalogImports'
 import rxCartRoutes from './rxCart'
+import followUpRoutes from './followUps'
 import inventoryRoutes from './inventory'
 import packageRoutes from './packages'
 import membershipRoutes from './memberships'
@@ -76,10 +78,12 @@ router.use('/staff', staffRoutes)
 router.use('/consultations', consultationRoutes)
 router.use('/notifications', notificationRoutes)
 router.use('/checkout-links', checkoutLinkRoutes)
+router.use('/appointment-links', appointmentLinkRoutes)
 router.use('/products', productRoutes)
 router.use('/store-connections', storeConnectionRoutes)
 router.use('/catalog-imports', catalogImportRoutes)
 router.use('/rx-cart', rxCartRoutes)
+router.use('/follow-ups', followUpRoutes)
 router.use('/inventory', inventoryRoutes)
 router.use('/packages', packageRoutes)
 router.use('/memberships', membershipRoutes)

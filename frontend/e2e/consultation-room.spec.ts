@@ -54,6 +54,13 @@ interface RoomState {
   segments: number[]
 }
 
+/**
+ * F3.4: the consultation room closes at the end of the visit's own local day,
+ * so a fixture pinned to a fixed past date would be refused outright. Five
+ * minutes from now, as start-scribe.spec.ts already does.
+ */
+const VISIT_START = new Date(Date.now() + 5 * 60_000)
+
 const session = (s: RoomState) => ({
   id: CONSULT_ID,
   clinicId: 'clinic-e2e',
@@ -74,12 +81,12 @@ const session = (s: RoomState) => ({
   startedAt: null,
   endedAt: null,
   errorMessage: null,
-  createdAt: '2026-11-04T08:00:00.000Z',
-  updatedAt: '2026-11-04T08:00:00.000Z',
+  createdAt: VISIT_START.toISOString(),
+  updatedAt: VISIT_START.toISOString(),
   appointment: {
     id: APPOINTMENT_ID,
-    startTime: '2026-11-04T15:00:00.000Z',
-    endTime: '2026-11-04T15:30:00.000Z',
+    startTime: VISIT_START.toISOString(),
+    endTime: new Date(VISIT_START.getTime() + 30 * 60_000).toISOString(),
   },
   provider: { id: 'prov-e2e-1', firstName: 'Avery', lastName: 'Stone' },
   patient: { id: 'patient-e2e-1', name: 'Synthetic Patient' },

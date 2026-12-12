@@ -28,10 +28,24 @@ export const rxConfirmationSchema = z
  * transaction (B2.4); `draft` / `patientSummary` carry the provider's final
  * on-screen text so it is saved atomically with the approval.
  */
+/**
+ * F2: the provider's explicit confirmation of the follow-up. `acknowledged`
+ * must be literally true: the UI sends it only after the doctor ticks "Book
+ * this follow-up and tell the patient", because approving books a real
+ * appointment and messages the patient.
+ */
+export const followUpConfirmationSchema = z
+  .object({
+    proposalId: id,
+    acknowledged: z.literal(true, { message: 'Provider confirmation is required' }),
+  })
+  .strict()
+
 export const approveSessionSchema = z
   .object({
     clinicId: id.optional(),
     rxConfirmation: rxConfirmationSchema.optional(),
+    followUpConfirmation: followUpConfirmationSchema.optional(),
     sendToPatient: z.boolean().optional(),
     draft: soapEditSchema.optional(),
     patientSummary: patientSummaryEditSchema.optional(),

@@ -263,3 +263,205 @@ The tenant guard caught one bug during the build: the stock upsert was not scope
 
 4. **WooCommerce:** on a test site, make a read-only REST key, then use "Paste a key instead" with the store address. Import, then change a price in WooCommerce and press **Settings > Integrations > Re-sync products**. You should see one Update.
 5. **Disconnect** from Integrations. Then confirm that the products stay and the key is gone from the database (the `accessToken` column is null).
+
+## 10. After deployment: setup on the hosted dev environment
+
+Merged in PR #28 (`9650395`, 2026-11-20), the current tip of `development`. **File import (CSV / .xlsx) works as soon as the migrations are applied.** Each live store connection is off until its setup below is done; the import screen then says "&lt;Store&gt; is not set up on this server yet". Values marked **Check** live in a dashboard and can't be read from the repository.
+
+### 10.1 Confirm the release and migrations
+
+```zsh
+curl -s https://medoflow-backend-6pd5.onrender.com/api/v1/health
+#   → "success":true … "commit":"<sha>": 9650395 or later
+```
+
+The server runs `prisma migrate deploy` on every start. Confirm both migrations (database shell from 11.1):
+
+```zsh
+psql_ -c "select migration_name, finished_at from \"_prisma_migrations\" where migration_name in ('20261118000000_product_unclassified_class','20261118000100_catalog_import') order by 1;"
+#   → two rows, each with a finished_at time
+```
+
+### 10.2 Render environment (Render → medoflow-backend → Environment)
+
+| Key                                                 | Value                                                                              | Needed for                                                                                                                                                                                                                                                                                                      |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BACKEND_URL`                                       | `https://medoflow-backend-6pd5.onrender.com`                                       | **WooCommerce** (the key callback URL) and **Shopify** (the `app/uninstalled` webhook it registers). Not in `render.yaml`: when unset it falls back to `http://localhost:<port>`, and both break. **Check** it is set                                                                                           |
+| `FRONTEND_URL`                                      | the app origin you will use, with no trailing slash                                | every OAuth return (`<FRONTEND_URL>/dashboard/settings/integrations/callback/<provider>`). `render.yaml` sets the Workers address; if you use `https://medoflow.pages.dev`, set that. Register exactly this origin with Shopify and Square, and sign in to the app on this same origin when you connect a store |
+| `SITE_ASSETS_BUCKET`, `SITE_ASSETS_PUBLIC_BASE_URL` | the public website-images bucket (not the patient-files bucket) and its public URL | **product photos**. Without them every photo is reported as "could not be copied"; products still import. Boot warns `SITE_ASSETS_BUCKET / SITE_ASSETS_PUBLIC_BASE_URL are not set: website image uploads are disabled`                                                                                         |
+| `REDIS_URL`                                         | already set (Upstash)                                                              | the `catalog-import` worker (idle-tuned). Without Redis, imports run in-process                                                                                                                                                                                                                                 |
+| `SHOPIFY_CLIENT_ID`, `SHOPIFY_CLIENT_SECRET`        | from the Shopify app (10.3)                                                        | Shopify                                                                                                                                                                                                                                                                                                         |
+| `SHOPIFY_API_VERSION`                               | `2026-10` (already in `render.yaml`)                                               | Shopify                                                                                                                                                                                                                                                                                                         |
+| `SQUARE_APP_ID`, `SQUARE_APP_SECRET`                | from the Square app (10.4)                                                         | Square                                                                                                                                                                                                                                                                                                          |
+| `SQUARE_ENV`                                        | `sandbox` (already in `render.yaml`); `production` only for a real seller          | Square                                                                                                                                                                                                                                                                                                          |
+
+Wix and WooCommerce need no server credentials. Save; Render redeploys. In the boot log, no warning mentions half-set Shopify or Square credentials or a bad `SQUARE_ENV`.
+
+### 10.3 Shopify app (once)
+
+1. In the Shopify **Dev Dashboard**, create an app with **public distribution**.
+2. Scopes: `read_products,read_inventory`.
+3. Allowed redirect URL: `<FRONTEND_URL>/dashboard/settings/integrations/callback/shopify`.
+4. Compliance webhooks (`customers/data_request`, `customers/redact`, `shop/redact`): `<BACKEND_URL>/api/v1/webhooks/shopify`. The app registers `app/uninstalled` itself when a store connects.
+5. Copy the client id and secret into Render (10.2).
+6. Create a **development store** for testing (public apps need Shopify's review before other stores can install them). Add 3 or 4 synthetic products with SKUs, prices, stock and a photo.
+
+### 10.4 Square app (once)
+
+1. In the Square **Developer dashboard**, create an application.
+2. **OAuth** (Sandbox tab): redirect URL `<FRONTEND_URL>/dashboard/settings/integrations/callback/square`.
+3. Copy the **Sandbox** application id and secret into `SQUARE_APP_ID` / `SQUARE_APP_SECRET`, with `SQUARE_ENV=sandbox`.
+4. Open the sandbox **test seller** account and add a few catalog items with stock.
+
+### 10.5 WooCommerce and Wix test stores
+
+- **WooCommerce:** a WordPress + WooCommerce test site reachable over public **HTTPS** (the server refuses private and non-https addresses). Add a few products.
+- **Wix:** a Wix site with Wix Stores and a few products. In the Wix account, **API Keys** → create a key with the **Wix Stores: read products** permission. Note the **site id** (the UUID in the site dashboard URL).
+
+### 10.6 Database seed
+
+The guide uses the seeded **Demo Clinic**: owner `admin@medoflow.test`, patient `patient@medoflow.test`, password `test1234`. If the database was reset, run the idempotent seed (database shell from 11.1):
+
+```zsh
+cd backend && DATABASE_URL="$NEW_OWNER_URL" corepack pnpm exec prisma db seed && cd ..
+#   → "Seed complete: tenant: Demo Tenant / clinic: Demo Clinic" and the 5 logins
+```
+
+The seed already gives the Demo Clinic about 20 products (Daily Wellness Pack, Magnesium Recovery Blend, …). The test products below use different names, so they never clash.
+
+## 11. Manual test guide on the deployed dev environment
+
+### 11.1 Before you start
+
+| What                       | Value                                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------------------- |
+| App                        | the origin in Render's `FRONTEND_URL` (`https://medoflow.pages.dev` or the Workers address) |
+| API                        | `https://medoflow-backend-6pd5.onrender.com/api/v1`                                         |
+| Clinic owner               | `admin@medoflow.test` / `test1234`                                                          |
+| Front desk (negative test) | `frontdesk@medoflow.test` / `test1234`                                                      |
+| Patient                    | `patient@medoflow.test` / `test1234`                                                        |
+
+Read-only database shell and API helpers (zsh, Docker Desktop running):
+
+```zsh
+printf 'Aiven owner URL: '; read -rs NEW_OWNER_URL; echo; export NEW_OWNER_URL
+psql_() { docker run --rm -i postgres:17 psql "$NEW_OWNER_URL" "$@"; }
+API=https://medoflow-backend-6pd5.onrender.com/api/v1
+CL="X-MedoFlow-Client: web"
+P() { node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const d=JSON.parse(s);console.log($1)})" }
+login() { curl -s -H "$CL" -H 'content-type: application/json' -d "{\"email\":\"$1\",\"password\":\"test1234\"}" $API/auth/login | P 'd.data.accessToken' }
+CLINIC=$(psql_ -Atc "select id from \"Clinic\" where name = 'Demo Clinic' limit 1;"); echo $CLINIC
+```
+
+### 11.2 File import (works with no setup)
+
+Save this synthetic file as `catalog-test.csv`:
+
+```
+SKU ID,Product Name,Pack Size,MRP,Selling Price,Quantity
+CT-ASH-60,Ashwagandha Tablets,60 tablets,450,399,40
+CT-ARN-50,Arnica Cooling Gel,50 g,18,14,25
+CT-TST-30,Testosterone Cream,30 g,120,89,5
+```
+
+1. Sign in as `admin@medoflow.test` → **Commerce → Storefront** → **Import products**.
+2. Under **Upload a file**, choose `catalog-test.csv`, leave **File type** on **Detect automatically** → **Read file**.
+3. **Expect** the preview: the file is detected as a generic sheet, the columns are guessed (name, SKU, price, stock, pack size), three new products are listed, and **Testosterone Cream** is flagged **Looks like a prescription item** with no suggested class. The banner says 1 product looks like a prescription item.
+4. Click **Use the suggested classes**: Ashwagandha gets Supplement, Arnica gets Over the counter. Leave Testosterone **Unclassified**.
+5. Click **Import 3 products**. Expect "Importing products and photos…", then **3 products added** → **Go to the Storefront**.
+6. On the Storefront: Ashwagandha and Arnica show their classes; **Testosterone Cream** shows **Needs classification** with a class picker.
+
+**Re-import (idempotency):** go back to **Import products** and upload the same file. Expect every row as **No change** (or matched by SKU) and nothing new created. Change Ashwagandha's selling price to `379` in the file and import again: expect **1 products updated**, and its name and class unchanged.
+
+**Database checks:**
+
+```zsh
+psql_ -c "select name, sku, \"fulfillmentClass\", price, \"externalSource\" from \"Product\" where sku like 'CT-%' order by sku;"
+#   → three rows; CT-TST-30 is UNCLASSIFIED; externalSource CSV
+psql_ -c "select source, status, summary from \"CatalogImport\" where \"clinicId\" = '$CLINIC' order by \"createdAt\" desc limit 3;"
+#   → DONE rows with created / updated counts
+psql_ -c "select action, \"newValue\" from \"AuditLog\" where action = 'CATALOG_IMPORT_APPLIED' order by \"createdAt\" desc limit 3;"
+#   → ids and counts only
+```
+
+### 11.3 The sale gate (unclassified products can't be sold)
+
+```zsh
+TST=$(psql_ -Atc "select id from \"Product\" where sku = 'CT-TST-30';")
+ASH=$(psql_ -Atc "select id from \"Product\" where sku = 'CT-ASH-60';")
+curl -s $API/public/clinics/$CLINIC/products | P "d.data.products.map(p => p.name).filter(n => /Testosterone|Ashwagandha|Arnica/.test(n)).join(', ')"
+#   → Ashwagandha Tablets, Arnica Cooling Gel   (no Testosterone: unclassified is never public)
+PT=$(login patient@medoflow.test)
+curl -s -o /dev/null -w 'unclassified add: %{http_code}\n' -X POST -H "$CL" -H "authorization: Bearer $PT" -H 'content-type: application/json' \
+  -d "{\"itemType\":\"PRODUCT\",\"itemId\":\"$TST\",\"quantity\":1}" $API/carts/items
+#   → unclassified add: 422  (PRODUCT_UNCLASSIFIED)
+curl -s -o /dev/null -w 'classified add: %{http_code}\n' -X POST -H "$CL" -H "authorization: Bearer $PT" -H 'content-type: application/json' \
+  -d "{\"itemType\":\"PRODUCT\",\"itemId\":\"$ASH\",\"quantity\":1}" $API/carts/items
+#   → classified add: 201
+```
+
+Then, on the Storefront as the owner, set **Testosterone Cream** to **Prescription (scheduled)** with its class picker. It stays off the public list and the cart for good: prescription items route to e-prescribing (B5.5).
+
+Clean the patient's cart afterwards: as `patient@medoflow.test`, open the cart and remove Ashwagandha.
+
+### 11.4 WooCommerce (needs `BACKEND_URL` and a test site, 10.5)
+
+1. Sign in on the `FRONTEND_URL` origin as `admin@medoflow.test` → **Commerce → Storefront → Import products** → the WooCommerce card → **Store address** `https://<your-test-site>` → **Connect WooCommerce**.
+2. On the WooCommerce site, approve the read-only key request. WooCommerce posts the key to the backend and returns you to the import screen.
+   - Alternative: **Paste a key instead**: create a key under WooCommerce → Settings → Advanced → REST API with **Read** permission, then fill **Consumer key** and **Consumer secret** → **Connect with this key**.
+3. Start the import from the connected store, review the preview (classes, conflicts), then **Import N products**.
+4. **Expect:** the products with prices and stock; photos re-hosted when `SITE_ASSETS_*` is set (otherwise "N photos could not be copied").
+5. Change one price in WooCommerce → **Settings → Integrations** → **Re-sync products**. Expect one update.
+6. **Disconnect** in **Settings → Integrations**. Expect the products to stay and the connection to show **Disconnected**.
+
+```zsh
+psql_ -c "select provider, status, left(\"accessToken\", 7) as token_prefix, \"disconnectedAt\" from \"StoreConnection\" where \"clinicId\" = '$CLINIC' order by \"createdAt\" desc;"
+#   → while connected: ACTIVE with token_prefix fle:v1:  (encrypted at rest)
+#   → after Disconnect: DISCONNECTED, token_prefix empty
+```
+
+A private or `http://` store address is refused before anything is called.
+
+### 11.5 Shopify (needs 10.2 and 10.3)
+
+1. On the `FRONTEND_URL` origin, as the owner: **Import products** → Shopify card → **Shopify address** `<dev-store>.myshopify.com` → **Connect Shopify**.
+2. Approve the read-only scopes in Shopify. You return to `…/dashboard/settings/integrations/callback/shopify`, then to the import screen with the store connected.
+3. Preview → **Import N products**. Check names, SKUs, prices, stock and photos against the dev store. Variants become separate products named "Product - Variant".
+4. **Re-sync products** after changing a price in Shopify: one update.
+5. **Uninstall webhook:** in the Shopify admin, uninstall the app. Within a minute the connection shows **Disconnected** and its token is wiped (the `app/uninstalled` webhook hit `<BACKEND_URL>/api/v1/webhooks/shopify`).
+
+### 11.6 Square (sandbox, needs 10.2 and 10.4)
+
+1. **Import products** → Square card → connect. You go to Square's sandbox consent screen. Sign in as the sandbox test seller and allow.
+2. Back on the import screen, preview and import. Check items, prices and stock against the sandbox seller.
+
+### 11.7 Wix (needs a Wix site and API key, 10.5)
+
+1. **Import products** → Wix card → paste the **API key** and the **Site id** → **Connect Wix**.
+2. Preview and import. On a catalog V3 site, stock counts are not imported (V3 keeps stock in a separate API); prices, names and photos are.
+
+### 11.8 Access checks
+
+```zsh
+FD=$(login frontdesk@medoflow.test)
+curl -s -o /dev/null -w 'front desk, store connections: %{http_code}\n' -H "$CL" -H "authorization: Bearer $FD" $API/store-connections
+#   → 403 (only the owner, a platform admin, or STAFF holding products.manage)
+```
+
+### 11.9 Clean up
+
+- Remove or deactivate the `CT-*` test products on the Storefront if you don't want them in later demos, or re-run the database reset and seed.
+- Disconnect any store you connected (**Settings → Integrations**), and uninstall the Shopify app from the dev store.
+
+### 11.10 Result sheet
+
+| Check                       | Expected                                                    | Result |
+| --------------------------- | ----------------------------------------------------------- | ------ |
+| 10.1 release and migrations | two migrations applied                                      |        |
+| 11.2 file import            | 3 added, Rx-like flagged, re-import unchanged, price update |        |
+| 11.3 sale gate              | not public, cart 422, classified 201                        |        |
+| 11.4 WooCommerce            | connect, import, re-sync, disconnect wipes the key          |        |
+| 11.5 Shopify                | connect, import, re-sync, uninstall disconnects             |        |
+| 11.6 Square                 | connect (sandbox), import                                   |        |
+| 11.7 Wix                    | connect with key, import                                    |        |
+| 11.8 access                 | front desk 403                                              |        |

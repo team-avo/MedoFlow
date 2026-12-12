@@ -5,6 +5,7 @@ import { successResponse } from '../utils/apiResponse'
 import { asyncHandler } from '../utils/asyncHandler'
 import type { ApiError } from '../types/errors'
 import * as clinicVerification from '../services/clinicVerification'
+import { hasPermission } from '../config/permissions'
 import { BookingSource } from '@prisma/client'
 import type { AppointmentStatus } from '@prisma/client'
 
@@ -205,15 +206,11 @@ export const getById = asyncHandler(
       err.statusCode = 404
       throw err
     }
-    const event = await prisma.googleCalendarEvent.findFirst({
-      where: { appointmentId: id, clinicId: appointment.clinicId },
-      select: { meetLink: true },
-    })
-    const payload = {
-      ...appointment,
-      meetLink: event?.meetLink ?? null,
-    }
-    successResponse(res, 200, 'Appointment retrieved', { appointment: payload })
+    // CTO-37: the Google Meet link override is gone with the Meet import.
+    // Video runs on 8x8 JaaS from the consultation room, and the events we now
+    // write to a doctor's calendar carry no join link, so this could only ever
+    // have returned null. `Appointment.meetLink` stays on the row as it was.
+    successResponse(res, 200, 'Appointment retrieved', { appointment })
   }
 )
 
@@ -253,6 +250,137 @@ export const getByPatient = asyncHandler(
       clinicId,
       options
     )
+    successResponse(res, 200, 'Appointments retrieved', { appointments })
+  }
+)
+
+/**
+ * Roles that may look at any doctor's calendar, or all of them at once.
+ * Mirrors `authorizeRolesOrPermission([FRONT_DESK], 'appointments.create')`:
+ * whoever books for the clinic needs to see who is free.
+ */
+const canSeeEveryCalendar = (req: Request): boolean => {
+  const role = req.user!.role
+  if (role === 'SUPER_ADMIN' || role === 'PLATFORM_ADMIN' || role === 'FRONT_DESK') return true
+  return role === 'STAFF' && hasPermission(req.user!.permissions ?? [], 'appointments.create')
+}
+
+/**
+ * POST /appointments/slots/hold (F2)
+ *
+ * The only hold route until now was the public one, which is behind the
+ * go-live gate and takes clinicId from the body. A doctor proposing a
+ * follow-up from the scribe screen could not hold a slot at all. This one is
+ * authenticated and clinic-scoped from the session.
+ */
+export const createHold = asyncHandler(
+  async (req: Request, res: Response, _next: NextFunction): Promise<void> => {
+    const clinicId = req.clinicId
+    if (!clinicId) {
+      const err = new Error('Clinic context is required') as ApiError
+      err.statusCode = 400
+      err.code = 'validation_error'
+      throw err
+    }
+    const body = req.body as {
+      providerId: string
+      serviceId: string
+      locationId?: string | null
+      timezone: string
+      startTime: string
+      endTime: string
+      patientId?: string
+      holdUntil?: string
+    }
+
+    const hold = await appointmentService.createStaffSlotHold({
+      clinicId,
+      providerId: body.providerId,
+      serviceId: body.serviceId,
+      locationId: body.locationId ?? null,
+      timezone: body.timezone,
+      startTime: new Date(body.startTime),
+      endTime: new Date(body.endTime),
+      ...(body.patientId ? { patientId: body.patientId } : {}),
+      performedById: req.user!.id,
+      ...(body.holdUntil ? { expiresAt: new Date(body.holdUntil) } : {}),
+    })
+    successResponse(res, 201, 'Slot hold created', { hold })
+  }
+)
+
+/** DELETE /appointments/slots/hold/:holdId (F2) */
+export const releaseHold = asyncHandler(
+  async (req: Request, res: Response, _next: NextFunction): Promise<void> => {
+    const clinicId = req.clinicId
+    if (!clinicId) {
+      const err = new Error('Clinic context is required') as ApiError
+      err.statusCode = 400
+      err.code = 'validation_error'
+      throw err
+    }
+    const released = await appointmentService.releaseStaffSlotHold(
+      req.params.holdId as string,
+      clinicId,
+      req.user!.id
+    )
+    successResponse(res, 200, released ? 'Slot hold released' : 'Slot hold not found', { released })
+  }
+)
+
+/**
+ * F2: one calendar endpoint for every role.
+ *
+ * A doctor is pinned to their own appointments whatever they ask for. Admins,
+ * front desk and booking staff may name a doctor or omit one for all of them.
+ *
+ * This also serves the owner-doctor, who could not read their own calendar
+ * before: `GET /appointments/provider` is `authorize(PROVIDER)` exactly, so a
+ * SUPER_ADMIN holding a Provider row was refused their own appointments.
+ */
+export const getCalendar = asyncHandler(
+  async (req: Request, res: Response, _next: NextFunction): Promise<void> => {
+    const clinicId = req.clinicId
+    if (!clinicId) {
+      const err = new Error('Clinic ID is required') as ApiError
+      err.statusCode = 400
+      throw err
+    }
+    const { start, end, providerId: requested } = req.query as Record<string, string | undefined>
+    if (!start || !end) {
+      const err = new Error('start and end are required') as ApiError
+      err.statusCode = 400
+      err.code = 'validation_error'
+      throw err
+    }
+
+    let providerId: string | null = null
+    if (canSeeEveryCalendar(req)) {
+      // An owner who is also a doctor still gets "my calendar" when they ask
+      // for it; omitting providerId means the whole clinic.
+      providerId = requested ?? null
+    } else {
+      const own = await appointmentService.getProviderByUserId(req.user!.id)
+      if (!own) {
+        const err = new Error('Provider profile not found') as ApiError
+        err.statusCode = 404
+        throw err
+      }
+      if (requested && requested !== own.id) {
+        const err = new Error('You can only see your own calendar') as ApiError
+        err.statusCode = 403
+        err.code = 'forbidden'
+        throw err
+      }
+      providerId = own.id
+    }
+
+    const appointments = await appointmentService.getAppointmentsForCalendar({
+      clinicId,
+      providerId,
+      start: new Date(start),
+      end: new Date(end),
+    })
     successResponse(res, 200, 'Appointments retrieved', { appointments })
   }
 )

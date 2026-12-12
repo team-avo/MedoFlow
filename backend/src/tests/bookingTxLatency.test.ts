@@ -68,6 +68,7 @@ test('createSlotHold reads availability and writes its audit row on the transact
     appointmentFindMany: prisma.appointment.findMany,
     slotHoldFindMany: prisma.slotHold.findMany,
     unavailabilityFindMany: prisma.providerUnavailability.findMany,
+    googleEventFindMany: prisma.googleCalendarEvent.findMany,
     auditCreate: prisma.auditLog.create,
   }
   const txCalls: string[] = []
@@ -78,6 +79,7 @@ test('createSlotHold reads availability and writes its audit row on the transact
     ;(prisma.providerUnavailability.findMany as any) = globalClientUsed(
       'providerUnavailability.findMany'
     )
+    ;(prisma.googleCalendarEvent.findMany as any) = globalClientUsed('googleCalendarEvent.findMany')
     ;(prisma.auditLog.create as any) = globalClientUsed('auditLog.create')
 
     const tx = {
@@ -130,6 +132,12 @@ test('createSlotHold reads availability and writes its audit row on the transact
           return []
         },
       },
+      googleCalendarEvent: {
+        findMany: async () => {
+          txCalls.push('googleCalendarEvent.findMany')
+          return []
+        },
+      },
       auditLog: {
         create: async () => {
           txCalls.push('auditLog.create')
@@ -155,6 +163,7 @@ test('createSlotHold reads availability and writes its audit row on the transact
     assert.deepEqual([...txCalls].sort(), [
       'appointment.findMany',
       'auditLog.create',
+      'googleCalendarEvent.findMany',
       'provider.findFirst',
       'providerUnavailability.findMany',
       'service.findUnique',
@@ -167,6 +176,7 @@ test('createSlotHold reads availability and writes its audit row on the transact
     restore(prisma.appointment, 'findMany', originals.appointmentFindMany)
     restore(prisma.slotHold, 'findMany', originals.slotHoldFindMany)
     restore(prisma.providerUnavailability, 'findMany', originals.unavailabilityFindMany)
+    restore(prisma.googleCalendarEvent, 'findMany', originals.googleEventFindMany)
     restore(prisma.auditLog, 'create', originals.auditCreate)
   }
 })

@@ -27,6 +27,18 @@ vi.mock('@/lib/rxCartApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/rxCartApi')>()),
   ...rxApi,
 }))
+// F2: the review panel now also mounts the follow-up panel. It has its own
+// suite (followUpPanel.test.tsx); here it must simply not reach the network.
+const followUpApi = vi.hoisted(() => ({
+  getFollowUpProposal: vi.fn(),
+  getFollowUpSlots: vi.fn(),
+  changeFollowUpSlot: vi.fn(),
+  dismissFollowUp: vi.fn(),
+}))
+vi.mock('@/lib/followUpApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/followUpApi')>()),
+  ...followUpApi,
+}))
 const toastApi = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }))
 vi.mock('@/hooks/useAppToast', () => ({ useAppToast: () => toastApi }))
 
@@ -40,6 +52,7 @@ import {
 import { LongitudinalPanel } from '@/components/aiScribe/LongitudinalPanel'
 import { NoteHistoryModal } from '@/components/visit/NoteHistoryModal'
 import { rxApproval } from '@/components/rxCart/DetectedProductsPanel'
+import { followUpApproval } from '@/components/followUp/FollowUpPanel'
 import type { AIScribeSession } from '@/lib/aiScribeApi'
 
 const wrap = (ui: React.ReactElement) =>
@@ -82,6 +95,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   rxApi.getProposal.mockResolvedValue(null)
   rxApi.getCatalog.mockResolvedValue([])
+  followUpApi.getFollowUpProposal.mockResolvedValue(null)
+  followUpApi.getFollowUpSlots.mockResolvedValue([])
 })
 
 describe('ScribeReviewPanel', () => {
@@ -242,6 +257,32 @@ describe('approveBlockedReason', () => {
       )
     ).toMatch(/Confirm the detected products/)
     expect(approveBlockedReason(soap, summary, { ok: true })).toBeNull()
+  })
+
+  it('F2: an unconfirmed follow-up blocks approval too, after the products', () => {
+    const unconfirmed = followUpApproval({ proposalId: 'fu_1', acknowledged: false })
+    expect(approveBlockedReason(soap, summary, { ok: true }, unconfirmed)).toMatch(
+      /Confirm or remove the follow-up/
+    )
+    // The products are named first: they are the nearer problem on screen.
+    expect(
+      approveBlockedReason(
+        soap,
+        summary,
+        rxApproval({ proposalId: 'p', confirmedLineIds: [], acknowledged: false }),
+        unconfirmed
+      )
+    ).toMatch(/Confirm the detected products/)
+    // A visit with no follow-up is never blocked by one.
+    expect(approveBlockedReason(soap, summary, { ok: true }, followUpApproval(null))).toBeNull()
+    expect(
+      approveBlockedReason(
+        soap,
+        summary,
+        { ok: true },
+        followUpApproval({ proposalId: 'fu_1', acknowledged: true })
+      )
+    ).toBeNull()
   })
 })
 

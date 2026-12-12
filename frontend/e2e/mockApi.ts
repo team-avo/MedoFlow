@@ -68,7 +68,28 @@ export interface MockState {
   cookieOrigins: Set<string>
   /** The patient's profile phone (PATCH /auth/me changes it). */
   phone: string | null
+  /** CTO-37: the doctor's Google Calendar connection. */
+  googleCalendar: {
+    connected: boolean
+    /** Set to 'denied' to make the next consent come back ?error=access_denied. */
+    nextConsent: 'granted' | 'denied'
+  }
   calls: string[]
+}
+
+/** The shape GET /integrations/google/status returns. Never holds a token. */
+function googleStatus(state: MockState) {
+  if (!state.googleCalendar.connected) return { connected: false, configured: true }
+  return {
+    connected: true,
+    status: 'CONNECTED',
+    email: 'doctor.calendar@example.test',
+    calendarId: 'primary',
+    tokenExpiry: new Date(Date.now() + 3600_000).toISOString(),
+    lastSyncedAt: null,
+    needsReconnect: false,
+    configured: true,
+  }
 }
 
 /** The app origin the e2e build is served on (or E2E_BASE_URL's). */
@@ -155,6 +176,10 @@ export async function installMockApi(
     provider?: { id: string; isActive: boolean } | null
     /** The clinic's brand colours (CTO-28 console accent). */
     brand?: { primaryColor: string | null; secondaryColor: string | null } | null
+    /** CTO-37: start the run with a calendar already connected. */
+    googleCalendarConnected?: boolean
+    /** CTO-37: 'denied' makes Google's consent screen refuse. */
+    googleConsent?: 'granted' | 'denied'
   } = {}
 ) {
   const state: MockState = {
@@ -164,6 +189,10 @@ export async function installMockApi(
     sessionLive: opts.signedIn ?? false,
     cookieOrigins: new Set(opts.signedIn ? [E2E_APP_ORIGIN] : []),
     phone: opts.phone === undefined ? '555-0142' : opts.phone,
+    googleCalendar: {
+      connected: opts.googleCalendarConnected ?? false,
+      nextConsent: opts.googleConsent ?? 'granted',
+    },
     calls: [],
   }
   const idleTimeoutMinutes = opts.idleTimeoutMinutes ?? 15
@@ -304,6 +333,49 @@ export async function installMockApi(
           location: null,
           agreement: null,
         })
+      // ─── CTO-37: Google Calendar ──────────────────────────────────────
+      // auth-url points back at our own origin, so the card's real
+      // window.location.href assignment is a same-origin navigation
+      // Playwright follows. accounts.google.com is never involved.
+      case 'GET /integrations/google/auth-url': {
+        if (!authed) return fail(route, 401, 'unauthorized', 'Not authenticated')
+        const outcome = state.googleCalendar.nextConsent
+        const query =
+          outcome === 'denied'
+            ? 'error=access_denied'
+            : 'code=e2e-google-code&state=e2e-signed-state'
+        return ok(route, {
+          authUrl: `${E2E_APP_ORIGIN}/dashboard/settings/integrations/callback/google-calendar?${query}`,
+        })
+      }
+      case 'POST /integrations/google/connect': {
+        if (!authed) return fail(route, 401, 'unauthorized', 'Not authenticated')
+        const body = JSON.parse(route.request().postData() ?? '{}') as {
+          code?: string
+          state?: string
+        }
+        if (!body.code || !body.state) {
+          return fail(route, 400, 'validation_error', 'code and state are required')
+        }
+        state.googleCalendar.connected = true
+        return ok(route, { connection: googleStatus(state) })
+      }
+      case 'GET /integrations/google/status':
+        if (!authed) return fail(route, 401, 'unauthorized', 'Not authenticated')
+        return ok(route, { status: googleStatus(state) })
+      case 'DELETE /integrations/google/disconnect': {
+        if (!authed) return fail(route, 401, 'unauthorized', 'Not authenticated')
+        const was = state.googleCalendar.connected
+        state.googleCalendar.connected = false
+        return ok(route, { disconnected: was, revoked: was })
+      }
+      case 'POST /integrations/google/busy/refresh':
+        if (!authed) return fail(route, 401, 'unauthorized', 'Not authenticated')
+        if (!state.googleCalendar.connected) {
+          return fail(route, 404, 'google_calendar_not_connected', 'Not connected')
+        }
+        return ok(route, { refreshed: true, busyWindows: 0 })
+
       case 'GET /onboarding/status':
         if (!authed) return fail(route, 401, 'unauthorized', 'Not authenticated')
         return ok(route, {
@@ -320,6 +392,7 @@ export async function installMockApi(
             providers: true,
             availability: false,
             website: false,
+            calendar: false,
           },
         })
       default:

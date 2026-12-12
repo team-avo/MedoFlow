@@ -169,7 +169,7 @@ test('a. the owner books a walk-in for a new patient', async () => {
   await page.goto('/dashboard/appointments')
   await page.getByRole('button', { name: 'New appointment' }).click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByRole('button', { name: 'New patient' }).click()
+  await dialog.getByRole('button', { name: 'Add new patient' }).click()
   await dialog.getByLabel('Patient name').fill('Walk In Patient')
   await dialog.getByLabel('Patient email').fill(PATIENT_EMAIL)
   const serviceId = await dialog

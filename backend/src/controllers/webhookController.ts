@@ -9,6 +9,7 @@ import { AppointmentStatus, PaymentStatus } from '@prisma/client'
 import * as membershipService from '../services/membershipService'
 import * as patientCommerceService from '../services/patientCommerceService'
 import { syncInvoiceStatusFromPayments } from '../services/invoiceService'
+import { enqueueCalendarSync } from '../services/googleCalendar/sync'
 
 /**
  * The payment-intent fields the success handlers read. `Stripe.PaymentIntent`
@@ -158,6 +159,15 @@ export const handleAppointmentPaymentIntentSucceeded = async (
     appt.mode === 'VIRTUAL'
       ? await prepareVirtualVisit(appt.id, appt.clinicId).catch(() => null)
       : null
+
+  // CTO-37: a prepaid booking only becomes a real visit here, so this is where
+  // its time first belongs on the provider's Google Calendar.
+  enqueueCalendarSync({
+    kind: 'upsert',
+    appointmentId: appt.id,
+    clinicId: appt.clinicId,
+    userId: null,
+  })
 
   if (shouldSendConfirmation) {
     await emailService.sendAppointmentConfirmation({

@@ -17,7 +17,10 @@ const RESCHEDULED_STATUS = 'RESCHEDULED'
 const ONLINE_LOCATION_NAME = 'Online'
 
 /** Either the client or a transaction: only the delegates slot computation reads. */
-type SlotsDb = Pick<TxClient, 'provider' | 'appointment' | 'slotHold' | 'providerUnavailability'>
+type SlotsDb = Pick<
+  TxClient,
+  'provider' | 'appointment' | 'slotHold' | 'providerUnavailability' | 'googleCalendarEvent'
+>
 
 function parseTime(timeStr: string): { hours: number; minutes: number } {
   const [h, m] = timeStr.split(':').map(Number)
@@ -147,9 +150,16 @@ interface ProviderBlockers {
   appointments: TimeRange[]
   holds: (TimeRange & { expiresAt: Date })[]
   unavailabilities: ProviderUnavailability[]
+  /** CTO-37: busy windows synced from the provider's Google Calendar. */
+  externalBusy: TimeRange[]
 }
 
-const NO_BLOCKERS: ProviderBlockers = { appointments: [], holds: [], unavailabilities: [] }
+const NO_BLOCKERS: ProviderBlockers = {
+  appointments: [],
+  holds: [],
+  unavailabilities: [],
+  externalBusy: [],
+}
 
 /**
  * Where and when a provider works on one calendar date: the resolved
@@ -250,6 +260,13 @@ function computeProviderDaySlots(
     if (unav.date < dayStart || unav.date >= unavUpper) continue
     blocked.push(unavailabilityToInterval(unav))
   }
+  // CTO-37: time the provider is busy elsewhere. No buffer is added: the
+  // buffer is a courtesy around OUR appointments, and an outside commitment
+  // carries no claim on the minutes after it.
+  for (const busy of blockers.externalBusy) {
+    if (!overlapsDay(busy)) continue
+    blocked.push({ start: new Date(busy.startTime), end: new Date(busy.endTime) })
+  }
 
   return buildCandidateSlots({
     date: params.date,
@@ -280,7 +297,7 @@ async function loadBlockers(
   now: Date,
   db: SlotsDb = prisma
 ): Promise<Map<string, ProviderBlockers>> {
-  const [appointments, holds, unavailabilities] = await Promise.all([
+  const [appointments, holds, unavailabilities, externalBusy] = await Promise.all([
     db.appointment.findMany({
       where: {
         clinicId,
@@ -305,15 +322,32 @@ async function loadBlockers(
     db.providerUnavailability.findMany({
       where: { providerId: { in: providerIds }, date: { gte: from, lt: to } },
     }),
+    // CTO-37: busy windows pulled from connected Google Calendars. Only the
+    // synced INBOUND_BUSY rows block; the events we pushed for our own
+    // appointments are already covered by the appointment itself.
+    db.googleCalendarEvent.findMany({
+      where: {
+        clinicId,
+        providerId: { in: providerIds },
+        source: 'INBOUND_BUSY',
+        status: { not: 'cancelled' },
+        startTime: { lt: to },
+        endTime: { gt: from },
+      },
+      select: { providerId: true, startTime: true, endTime: true },
+    }),
   ])
 
   const byProvider = new Map<string, ProviderBlockers>()
   for (const id of providerIds) {
-    byProvider.set(id, { appointments: [], holds: [], unavailabilities: [] })
+    byProvider.set(id, { appointments: [], holds: [], unavailabilities: [], externalBusy: [] })
   }
   for (const a of appointments) byProvider.get(a.providerId)?.appointments.push(a)
   for (const h of holds) byProvider.get(h.providerId)?.holds.push(h)
   for (const u of unavailabilities) byProvider.get(u.providerId)?.unavailabilities.push(u)
+  for (const b of externalBusy) {
+    if (b.providerId) byProvider.get(b.providerId)?.externalBusy.push(b)
+  }
   return byProvider
 }
 

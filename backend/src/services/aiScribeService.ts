@@ -18,9 +18,11 @@ import * as visitService from './visitService'
 import * as storageService from './storageService'
 import * as auditService from './auditService'
 import * as rxCartService from './rxCartService'
+import * as followUpProposalService from './followUpProposalService'
 import { getLongitudinalRecord } from './longitudinalService'
 import { isScribeDemoEnabled } from './ai/config'
 import type { ScribeOrder } from './rxMappingService'
+import type { ScribeFollowUp } from './followUpParse'
 import type { PatientSummary, SoapDraft } from './scribeAnalysis'
 
 export type { PatientSummary, SoapDraft } from './scribeAnalysis'
@@ -227,8 +229,21 @@ export const simulateSession = async (sessionId: string, providerId: string, cli
     nextSteps: 'Keep doing your exercises and stretches, and come back in 4 days.',
   }
 
+  // F2: the follow-up this transcript agrees to, in the shape the scribe
+  // reports it. The demo must exercise the same path as a real session.
+  const demoFollowUp: ScribeFollowUp = {
+    intervalDays: 4,
+    rawText: "I'll see you again in 4 days.",
+  }
+
   // Products first: the review screen loads them as soon as the draft is ready.
   await rxCartService.upsertProposalForSession(sessionId, clinicId, demoOrders)
+  // Never fails the demo: no slot free just means no follow-up line.
+  try {
+    await followUpProposalService.upsertProposalForSession(sessionId, clinicId, demoFollowUp)
+  } catch {
+    // Left deliberately silent: the demo's job is the draft, not the booking.
+  }
 
   const updated = await prisma.aIScribeSession.update({
     where: { id: sessionId, clinicId },
@@ -402,6 +417,11 @@ export const updateDraft = async (
 export interface ApproveOptions {
   /** "Approve & send": the provider's explicit confirmation of the detected products (B5.2). */
   rxConfirmation?: { proposalId: string } & rxCartService.RxConfirmation
+  /**
+   * F2: the provider's explicit confirmation of the follow-up the scribe
+   * heard. Booked after the approval commits, never inside it.
+   */
+  followUpConfirmation?: { proposalId: string; acknowledged: true }
   /** Publish the reviewed patient summary in the same transaction (B2.4). Default false. */
   sendToPatient?: boolean
   /** The final text as the provider left it on screen (saved with the approval). */
@@ -461,6 +481,21 @@ export const approveDraft = async (
     const proposal = await rxCartService.getProposalForSession(sessionId, providerId, clinicId)
     if (!proposal || proposal.id !== rx.proposalId) {
       fail('Proposal not found for this session', 404)
+    }
+  }
+
+  // F2: check the follow-up belongs to this session BEFORE anything is
+  // written, so a mismatched id is a clean 404 rather than an approved note
+  // with a confusing booking failure attached.
+  const followUp = options.followUpConfirmation
+  if (followUp) {
+    const proposal = await followUpProposalService.getProposalForSession(
+      sessionId,
+      providerId,
+      clinicId
+    )
+    if (!proposal || proposal.id !== followUp.proposalId) {
+      fail('Follow-up proposal not found for this session', 404)
     }
   }
 
@@ -567,6 +602,17 @@ export const approveDraft = async (
     count: rx?.confirmedLineIds?.length ?? 0,
   })
 
+  // F2: book the follow-up now the approval has committed. A failure here is
+  // recorded on the proposal and reported, but never undoes the note.
+  const followUpResult = followUp
+    ? await followUpProposalService.bookProposal(
+        followUp.proposalId,
+        providerId,
+        clinicId,
+        performedById
+      )
+    : null
+
   // CTO-32/33: the patient gets the checkout link for what went into the cart.
   const cartLink = rxResult
     ? await checkoutLinkService
@@ -583,6 +629,7 @@ export const approveDraft = async (
     updated && {
       ...updated,
       rxCart: rxResult?.built ? { ...rxResult.built, checkoutLink: cartLink } : null,
+      followUp: followUpResult,
     }
   )
 }

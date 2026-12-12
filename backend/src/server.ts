@@ -7,6 +7,7 @@ import { startCronJobs } from './scheduler/cronJobs'
 import { createAiScribeWorker } from './queues/aiScribeQueue'
 import { createSiteLaunchWorker } from './site/services/siteLaunchService'
 import { createCatalogImportWorker } from './services/catalogImport/service'
+import { createGoogleCalendarSyncWorker } from './services/googleCalendar/sync'
 import { initFieldEncryption } from './config/fieldKeys'
 import { shutdownUsageAnalytics } from './services/usageAnalytics/usageAnalytics'
 import type { Server } from 'http'
@@ -51,6 +52,10 @@ const gracefulShutdown = async (signal: string): Promise<void> => {
     await catalogImportWorker.close()
     console.warn('Catalog import worker closed.')
   }
+  if (googleCalendarSyncWorker) {
+    await googleCalendarSyncWorker.close()
+    console.warn('Google Calendar sync worker closed.')
+  }
   if (siteLaunchWorker) {
     await siteLaunchWorker.close()
     console.warn('Site launch worker closed.')
@@ -92,6 +97,7 @@ process.on('SIGINT', () => void gracefulShutdown('SIGINT'))
 let aiScribeWorker: ReturnType<typeof createAiScribeWorker> | null = null
 let siteLaunchWorker: ReturnType<typeof createSiteLaunchWorker> = null
 let catalogImportWorker: ReturnType<typeof createCatalogImportWorker> = null
+let googleCalendarSyncWorker: ReturnType<typeof createGoogleCalendarSyncWorker> = null
 
 const bootstrap = async (): Promise<void> => {
   // Every console.* line is PHI-scrubbed before it reaches the log drain (B0.3.5).
@@ -137,6 +143,17 @@ const bootstrap = async (): Promise<void> => {
     if (catalogImportWorker) console.warn('Catalog import worker started')
   } catch (err) {
     console.warn('Catalog import worker not started:', err instanceof Error ? err.message : err)
+  }
+  // CTO-37: appointment times are pushed to doctors' Google Calendars from a
+  // queue, so a slow or failing Google never touches a booking request.
+  try {
+    googleCalendarSyncWorker = createGoogleCalendarSyncWorker()
+    if (googleCalendarSyncWorker) console.warn('Google Calendar sync worker started')
+  } catch (err) {
+    console.warn(
+      'Google Calendar sync worker not started:',
+      err instanceof Error ? err.message : err
+    )
   }
   startServer()
 }

@@ -1,9 +1,16 @@
 'use client'
 
 /**
- * CTO-40: the clinic's connected stores. Re-sync (a new import with a
- * preview) or disconnect, which wipes MedoFlow's copy of the credentials.
- * Imported products stay on the Storefront.
+ * Integrations: the outside accounts a clinic connects.
+ *
+ * CTO-40: connected stores. Re-sync (a new import with a preview) or
+ * disconnect, which wipes MedoFlow's copy of the credentials. Imported
+ * products stay on the Storefront.
+ *
+ * CTO-37: every role sees their own Google Calendar card, because a doctor
+ * connects their personal Google account. The store section is owner and staff
+ * only, and its query is disabled for a doctor: `getStoreConnections` is
+ * owner-scoped, so a provider would otherwise sit here collecting 403s.
  */
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -11,6 +18,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AppBadge, AppButton, AppModal, AppPageHeader } from '@/components/ui-system'
 import { PageContainer } from '@/components/layout'
 import { useAppToast } from '@/hooks/useAppToast'
+import { useAuth } from '@/contexts/AuthContext'
+import { GoogleCalendarConnectCard } from '@/components/calendar/GoogleCalendarConnectCard'
 import { apiErrorOf } from '@/lib/apiError'
 import {
   PROVIDER_LABELS,
@@ -22,6 +31,8 @@ import {
 
 export default function IntegrationsPage() {
   const router = useRouter()
+  const { user } = useAuth()
+  const canManageStores = user?.role === 'SUPER_ADMIN' || user?.role === 'STAFF'
   const toast = useAppToast()
   const qc = useQueryClient()
   const [confirm, setConfirm] = useState<StoreConnection | null>(null)
@@ -29,6 +40,7 @@ export default function IntegrationsPage() {
   const { data, isLoading } = useQuery({
     queryKey: ['store-connections'],
     queryFn: getStoreConnections,
+    enabled: canManageStores,
   })
   const onError = (err: unknown) => toast.error(apiErrorOf(err).message)
 
@@ -54,19 +66,26 @@ export default function IntegrationsPage() {
     <PageContainer className="max-w-4xl space-y-6">
       <AppPageHeader
         title="Integrations"
-        description="Stores your products are imported from. MedoFlow only reads products and stock."
+        description={
+          canManageStores
+            ? 'Your calendar, and the stores your products are imported from. MedoFlow only reads products and stock.'
+            : 'Your calendar connection. MedoFlow writes times only, never patient names.'
+        }
         actions={
-          <AppButton onClick={() => router.push('/dashboard/products/import')}>
-            Connect a store
-          </AppButton>
+          canManageStores ? (
+            <AppButton onClick={() => router.push('/dashboard/products/import')}>
+              Connect a store
+            </AppButton>
+          ) : undefined
         }
       />
-      {ownerAction && (
+      <GoogleCalendarConnectCard id="google-calendar" />
+      {canManageStores && ownerAction && (
         <p role="status" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
           {ownerAction}
         </p>
       )}
-      {isLoading ? (
+      {!canManageStores ? null : isLoading ? (
         <p className="text-sm text-slate-500">Loading…</p>
       ) : connections.length === 0 ? (
         <p className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-600">

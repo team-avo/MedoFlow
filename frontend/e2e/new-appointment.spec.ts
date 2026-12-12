@@ -111,7 +111,7 @@ test('the owner books a new walk-in patient now, collecting at the desk', async 
   await page.getByRole('button', { name: 'New appointment' }).click()
   const dialog = page.getByRole('dialog')
 
-  await dialog.getByRole('button', { name: 'New patient' }).click()
+  await dialog.getByRole('button', { name: 'Add new patient' }).click()
   await dialog.getByLabel('Patient name').fill('Wanda Walkin')
   await dialog.getByLabel('Patient email').fill('wanda@example.test')
   await dialog.getByLabel('Service').selectOption('svc-1')
@@ -149,7 +149,7 @@ test('a phone booking for an existing patient; a taken time shows a clear messag
   await dialog.getByLabel('Patient', { exact: true }).selectOption('pat-1')
   await dialog.getByLabel('Service').selectOption('svc-1')
   await dialog.getByLabel('Clinician').selectOption('prov-1')
-  await dialog.locator('button[aria-pressed]').first().click()
+  await dialog.getByTestId('slot-option').first().click()
   await dialog.getByLabel('Phone').check()
   await dialog.getByRole('button', { name: 'Book appointment' }).click()
   await expect(dialog.getByRole('alert')).toBeVisible()

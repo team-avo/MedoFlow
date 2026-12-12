@@ -30,6 +30,12 @@ export interface OnboardingStatus {
     availability: boolean
     /** At least one website page is published. */
     website: boolean
+    /**
+     * CTO-37: at least one doctor in this clinic has connected their Google
+     * Calendar. Counted per clinic, not per user: the checklist is a
+     * clinic-level artefact, and each doctor connects their own account.
+     */
+    calendar: boolean
   }
   brand: {
     logoUrl: string | null
@@ -66,6 +72,7 @@ export async function getStatus(clinicId: string): Promise<OnboardingStatus> {
     availabilityCount,
     publishedPageCount,
     site,
+    calendarConnectionCount,
   ] = await Promise.all([
     prisma.tenant.findUnique({
       where: { id: tenantId },
@@ -95,6 +102,8 @@ export async function getStatus(clinicId: string): Promise<OnboardingStatus> {
     prisma.providerAvailability.count({ where: { provider: { clinicId, isActive: true } } }),
     prisma.sitePage.count({ where: { clinicId, status: 'PUBLISHED' } }),
     prisma.site.findUnique({ where: { clinicId }, select: { settingsDraftJson: true } }),
+    // CTO-37: a live Google Calendar connection for any doctor of this clinic.
+    prisma.googleCalendarConnection.count({ where: { clinicId, status: 'CONNECTED' } }),
   ])
 
   // Brand is considered "customized" when logo uploaded OR primary color changed from default
@@ -126,6 +135,7 @@ export async function getStatus(clinicId: string): Promise<OnboardingStatus> {
       providers: providerCount > 0,
       availability: availabilityCount > 0,
       website: publishedPageCount > 0,
+      calendar: calendarConnectionCount > 0,
     },
     brand: brand ?? null,
   }

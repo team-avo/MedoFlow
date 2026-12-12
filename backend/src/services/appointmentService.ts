@@ -15,6 +15,7 @@ import * as auditService from './auditService'
 import * as waitlistService from './waitlistService'
 import * as packageUsageService from './packageUsageService'
 import * as membershipService from './membershipService'
+import * as slotHoldService from './slotHoldService'
 import { MIN_APPOINTMENT_DURATION_MINUTES, resolveAppointmentLifecycle } from './schedulingCore'
 
 import stripe from '../config/stripe'
@@ -27,6 +28,7 @@ import {
 
 import * as emailService from './emailService'
 import { isAppointmentOverlapError, slotTakenError } from '../utils/bookingConflict'
+import { enqueueCalendarSync } from './googleCalendar/sync'
 
 const ZERO = new Prisma.Decimal(0)
 
@@ -740,6 +742,14 @@ export const createAppointment = async (
           selfBooked ? { clinicId, userId: null, role: 'PATIENT' } : { clinicId }
         )
       }
+      // CTO-37: show the time on the provider's Google Calendar. Queued and
+      // non-throwing, so Google can never fail a booking.
+      enqueueCalendarSync({
+        kind: 'upsert',
+        appointmentId: appointment.id,
+        clinicId,
+        userId: performedById ?? null,
+      })
       return { appointment, clientSecret }
     })
 }
@@ -1089,6 +1099,14 @@ export const cancelAppointment = async (
     // Best-effort: do not fail cancellation if waitlist offer fails
   }
 
+  // CTO-37: take the time back off the provider's Google Calendar.
+  enqueueCalendarSync({
+    kind: 'delete',
+    appointmentId: appointment.id,
+    clinicId: appointment.clinicId,
+    userId: performedById ?? null,
+  })
+
   return {
     appointment: updated,
     lateCancellation: withinWindow,
@@ -1209,6 +1227,21 @@ export const rescheduleAppointment = async (
       performedById,
     })
   }
+  // CTO-37: the old slot comes off the calendar and the new one goes on. Two
+  // jobs rather than one move, so a half-done sync still converges.
+  enqueueCalendarSync({
+    kind: 'delete',
+    appointmentId: oldAppointmentId,
+    clinicId: oldAppointment.clinicId,
+    userId: performedById ?? null,
+  })
+  enqueueCalendarSync({
+    kind: 'upsert',
+    appointmentId: newAppointment.id,
+    clinicId: oldAppointment.clinicId,
+    userId: performedById ?? null,
+  })
+
   return {
     oldAppointment: updatedOld,
     newAppointment,
@@ -1262,6 +1295,11 @@ export const getAppointmentsByProvider = async (
       location: { select: { id: true, name: true } },
       service: { select: { id: true, name: true } },
       patient: { select: { id: true, name: true, email: true } },
+      // F3: the doctor's own list needs the provider too. Without it
+      // `apt.provider` was undefined, which both left the clinician column
+      // blank and silently disabled "Start scribe" (canStartScribe compares
+      // appointment.provider?.id against the viewer's provider id).
+      provider: { select: { id: true, firstName: true, lastName: true } },
     },
   })
 }
@@ -1289,6 +1327,92 @@ export const getAppointmentsByClinic = async (
       },
       service: { select: { id: true, name: true } },
       patient: { select: { id: true, name: true, email: true } },
+    },
+  })
+}
+
+/** F2: the widest window a calendar may ask for in one request. */
+export const CALENDAR_MAX_SPAN_DAYS = 62
+
+export interface CalendarRangeParams {
+  clinicId: string
+  /** Omit for every doctor in the clinic (admins and front desk only). */
+  providerId?: string | null
+  start: Date
+  end: Date
+}
+
+/**
+ * F2: a staff-side slot hold, clinic-scoped from the session.
+ *
+ * Thin wrappers over slotHoldService so the controller does not reach past
+ * the service layer, and so the follow-up flow and the scribe screen share
+ * one entry point. The hold keeps slotHoldService's advisory lock and its
+ * in-lock availability re-validation, which throws 409 `invalid_slot`.
+ */
+export const createStaffSlotHold = async (input: slotHoldService.CreateSlotHoldInput) =>
+  slotHoldService.createSlotHold(input)
+
+export const releaseStaffSlotHold = async (
+  holdId: string,
+  clinicId: string,
+  performedById?: string
+) => slotHoldService.releaseSlotHold(holdId, clinicId, performedById)
+
+/**
+ * F2: appointments for a calendar view.
+ *
+ * Deliberately not one of the existing list endpoints. Two differences matter:
+ *
+ *  - the window is an OVERLAP test (`startTime < end AND endTime > start`), not
+ *    `startTime BETWEEN`. The existing lists drop a visit that begins before
+ *    the window and runs into it, which a calendar must still draw;
+ *  - the span is capped, because the existing lists have neither a cap nor
+ *    pagination and an admin view on a busy clinic would pull the lot.
+ */
+export const getAppointmentsForCalendar = async (params: CalendarRangeParams) => {
+  const { clinicId, providerId, start, end } = params
+
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    throw createApiError('start and end must be valid dates', 400, 'validation_error')
+  }
+  if (end <= start) {
+    throw createApiError('end must be after start', 400, 'validation_error')
+  }
+  const spanDays = (end.getTime() - start.getTime()) / (24 * 60 * 60 * 1000)
+  if (spanDays > CALENDAR_MAX_SPAN_DAYS) {
+    throw createApiError(
+      `Choose a window of ${CALENDAR_MAX_SPAN_DAYS} days or fewer.`,
+      400,
+      'range_too_large'
+    )
+  }
+
+  return prisma.appointment.findMany({
+    where: {
+      clinicId,
+      ...(providerId ? { providerId } : {}),
+      startTime: { lt: end },
+      endTime: { gt: start },
+    },
+    orderBy: { startTime: 'asc' },
+    select: {
+      id: true,
+      clinicId: true,
+      providerId: true,
+      serviceId: true,
+      patientId: true,
+      locationId: true,
+      startTime: true,
+      endTime: true,
+      status: true,
+      mode: true,
+      timezone: true,
+      recurringSeriesId: true,
+      location: { select: { id: true, name: true } },
+      service: { select: { id: true, name: true } },
+      patient: { select: { id: true, name: true } },
+      provider: { select: { id: true, firstName: true, lastName: true } },
     },
   })
 }
@@ -1494,6 +1618,19 @@ export const updateAppointmentStatus = async (
     appointment.status !== AppointmentStatus.CANCELLED
   ) {
     await packageUsageService.releasePackageSession(id)
+  }
+
+  // CTO-37: this is the second cancellation route (it sends no e-mail and makes
+  // no waitlist offer), so the calendar has to be kept in step here too or a
+  // cancellation made from the dashboard would linger on the doctor's calendar.
+  if (appointment.status !== status) {
+    const gone = status === AppointmentStatus.CANCELLED || status === AppointmentStatus.NO_SHOW
+    enqueueCalendarSync({
+      kind: gone ? 'delete' : 'upsert',
+      appointmentId: id,
+      clinicId: appointment.clinicId,
+      userId: performedById ?? null,
+    })
   }
 
   return updated

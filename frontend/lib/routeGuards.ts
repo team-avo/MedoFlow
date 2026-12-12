@@ -100,10 +100,14 @@ const SUPER_ADMIN_ONLY_PREFIXES = [
   '/dashboard/staff',
   '/dashboard/locations',
   '/dashboard/clinic',
-  // CTO-40: catalog import and store connections (the API also lets staff
-  // holding products.manage in).
+  // CTO-40: catalog import (the API also lets staff holding products.manage in).
   '/dashboard/products/import',
-  '/dashboard/settings/integrations',
+  // CTO-37 note: /dashboard/settings/integrations is deliberately NOT here.
+  // It used to be owner-only, but every doctor now connects their own Google
+  // Calendar from it, and the page hides the store section (and skips its
+  // query) for anyone who cannot manage stores. Store access stays enforced
+  // server-side, so this guard was only ever about not landing a provider on
+  // an admin-only page.
 ]
 
 const matches = (pathname: string, prefix: string) =>
@@ -130,6 +134,17 @@ export function dashboardRedirect(user: GuardUser | null, pathname: string): str
   if (
     matches(pathname, '/dashboard/front-desk') &&
     !['FRONT_DESK', 'SUPER_ADMIN', 'STAFF'].includes(user.role)
+  ) {
+    return '/dashboard'
+  }
+  // F2 calendar: the clinical roles only. A doctor sees their own schedule,
+  // an admin or front desk every doctor's; accounting and marketing have no
+  // business in a schedule full of patient names. STAFF is allowed through
+  // here because custom roles that book appointments need it; the API
+  // checks the permission itself.
+  if (
+    matches(pathname, '/dashboard/calendar') &&
+    !['PROVIDER', 'SUPER_ADMIN', 'FRONT_DESK', 'STAFF'].includes(user.role)
   ) {
     return '/dashboard'
   }

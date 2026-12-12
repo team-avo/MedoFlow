@@ -5,16 +5,32 @@ import { useQuery } from '@tanstack/react-query'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetFooter } from '@/components/ui/sheet'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/common/StatusBadge'
-import { getAppointmentById, type ProviderAppointment } from '@/lib/patientApi'
+import { getAppointmentById, type AppointmentStatus } from '@/lib/patientApi'
 import { cancellationTerms, describeCancellationPolicy } from '@/lib/cancellationPolicy'
 import { CancelAppointmentDialog } from '@/components/appointments/CancelAppointmentDialog'
 import { CancelSeriesDialog } from '@/components/appointments/CancelSeriesDialog'
-import { RescheduleDialog } from './RescheduleDialog'
+import { RescheduleDialog, type ReschedulableAppointment } from './RescheduleDialog'
 import { useAppToast } from '@/hooks/useAppToast'
 import { formatDate, formatTime } from '@/lib/timezone'
 
+/**
+ * What the sheet needs, satisfied by both the appointment lists
+ * (`ProviderAppointment`) and the leaner calendar payload
+ * (`CalendarAppointment`), which carries no patient e-mail or price. Same
+ * trick as `ReschedulableAppointment` below it in this folder: the sheet
+ * fetches the full detail by id anyway, so it should not demand fields the
+ * calendar has no reason to ship.
+ */
+export interface SheetAppointment extends ReschedulableAppointment {
+  status: AppointmentStatus
+  priceAtBooking?: string
+  recurringSeriesId?: string | null
+  service: { id: string; name: string }
+  patient: { id: string; name: string; email?: string }
+}
+
 interface AppointmentSheetProps {
-  appointment: ProviderAppointment | null
+  appointment: SheetAppointment | null
   open: boolean
   onOpenChange: (open: boolean) => void
   onSuccess: () => void

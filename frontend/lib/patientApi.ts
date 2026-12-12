@@ -131,6 +131,21 @@ export interface ClinicPatient {
   email: string
 }
 
+/**
+ * A patient added at the desk with only a phone number gets a non-routable
+ * placeholder address (`*@patients.invalid`, RFC 2606; see
+ * backend/src/services/clinicPatientService.ts). It is machinery, not a way to
+ * reach anyone, so it is never shown; the email is only ever displayed to
+ * tell two patients of the same name apart, and a placeholder tells you
+ * nothing.
+ */
+export const PLACEHOLDER_EMAIL_DOMAIN = '@patients.invalid'
+
+export function contactLabel(email: string | null | undefined): string | null {
+  if (!email || email.endsWith(PLACEHOLDER_EMAIL_DOMAIN)) return null
+  return email
+}
+
 /** Staff: the clinic's active patients (id, name, email only). */
 export const getClinicPatients = async (): Promise<ClinicPatient[]> => {
   const { data } = await api.get<{ success: boolean; data: { patients: ClinicPatient[] } }>(

@@ -9,6 +9,8 @@ import { domainProviderName } from '../site/config'
 import { scribeEgressProblems } from '../services/ai/egressPolicy'
 import { videoConfigProblems } from '../services/jaasService'
 import { usageAnalyticsConfigProblems } from '../services/usageAnalytics/config'
+import { googleCalendarConfigProblems } from '../services/googleCalendar/config'
+import { messagingConfigProblems } from '../services/messaging/config'
 
 /**
  * Configuration problems found at boot. `fatal` entries stop a production
@@ -130,11 +132,20 @@ export const collectEnvProblems = (env: NodeJS.ProcessEnv = process.env): EnvPro
   for (const [id, secret] of [
     ['SHOPIFY_CLIENT_ID', 'SHOPIFY_CLIENT_SECRET'],
     ['SQUARE_APP_ID', 'SQUARE_APP_SECRET'],
+    // CTO-37: a doctor's Google Calendar connection. Unset means the feature
+    // shows "not set up", the same as an unconfigured store, so this warns.
+    ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
   ] as const) {
     if (!!env[id]?.trim() !== !!env[secret]?.trim()) {
       warn(`${id} and ${secret} must be set together: that store cannot be connected`)
     }
   }
+  for (const p of googleCalendarConfigProblems(env)) problems.push(p)
+
+  // F2: patient SMS. Half-configured warns and degrades to email or the
+  // log channel; sending real SMS in production needs the PHI policy said
+  // out loud, because Twilio is not BAA-covered by default.
+  for (const p of messagingConfigProblems(env)) problems.push(p)
   if (env.SQUARE_ENV && !['sandbox', 'production'].includes(env.SQUARE_ENV.trim().toLowerCase())) {
     warn('SQUARE_ENV must be "sandbox" or "production"')
   }

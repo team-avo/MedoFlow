@@ -30,6 +30,8 @@ export const ENCRYPTED_FIELDS: Readonly<Record<string, Readonly<Record<string, F
   FormResponse: { responses: 'j' },
   VoiceCall: { transcript: 'j', summary: 's' },
   RxOrderLine: { rawText: 's', dose: 's' },
+  // F2: what the provider and patient said about coming back.
+  FollowUpProposal: { rawText: 's' },
   PatientCommerceProfile: {
     shippingName: 's',
     shippingLine1: 's',
@@ -43,6 +45,10 @@ export const ENCRYPTED_FIELDS: Readonly<Record<string, Readonly<Record<string, F
   ClinicProfile: { federalTaxId: 's', deaNumber: 's' },
   // CTO-40: outside-store credentials (OAuth tokens, API key secrets).
   StoreConnection: { accessToken: 's', refreshToken: 's' },
+  // CTO-37: a doctor's Google Calendar OAuth tokens. These replaced a bespoke
+  // `enc:v1:` scheme that stored the token in plaintext whenever its key was
+  // unset; see openLegacyToken in services/googleCalendar for the migration.
+  GoogleCalendarConnection: { accessToken: 's', refreshToken: 's' },
 }
 
 export const ENVELOPE_PREFIX = 'fle:v1:'

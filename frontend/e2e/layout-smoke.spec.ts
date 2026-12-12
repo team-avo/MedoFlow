@@ -63,7 +63,7 @@ const ROLES: RolePlan[] = [
     role: 'PROVIDER',
     start: '/dashboard',
     navSelector: 'aside nav a[href^="/dashboard"]',
-    extra: ['/dashboard/provider/calendar', '/dashboard/provider/profile'],
+    extra: ['/dashboard/calendar', '/dashboard/provider/profile'],
   },
   {
     role: 'MARKETING',

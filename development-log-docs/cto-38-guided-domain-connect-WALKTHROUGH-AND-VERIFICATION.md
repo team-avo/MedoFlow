@@ -383,3 +383,207 @@ rm -f ~/Work/AdvertOut/MedoFlow/backend/.env.cto38.local
 | `credentials for medoflow_app are not valid`        | the local role password changed                                          | see the note in §9.2                                                 |
 | `409 site_domain_not_live` on Make primary (hosted) | HTTPS isn't working yet                                                  | wait for **Live**; check CAA records and that the CNAME is DNS only  |
 | `503 site_domain_capacity` (hosted)                 | the Pages project has 100 custom domains                                 | remove unused ones in Cloudflare, or upgrade the Cloudflare plan     |
+
+## 10. After deployment: setup on the hosted dev environment
+
+Merged in PR #27 (`129397f`, 2026-11-20), now on `development` at `9650395`. Render auto-deploys the backend and CI deploys the frontend to Cloudflare Workers on merge. This section is what to set up afterwards. It is checked against the code on `development`; values marked **Check** live in a dashboard and can't be read from the repository.
+
+### 10.1 Confirm the release is live
+
+```zsh
+curl -s https://medoflow-backend-6pd5.onrender.com/api/v1/health
+#   → "success":true … "commit":"<sha>": the sha must be 9650395 or later (it comes from RENDER_GIT_COMMIT)
+```
+
+The server applies migrations on every start (`prisma migrate deploy` in the Dockerfile). Confirm this one is applied (database shell from 11.1):
+
+```zsh
+psql_ -c "select migration_name, finished_at from \"_prisma_migrations\" where migration_name = '20261117090000_site_domain_guided_connect';"
+#   → one row with a finished_at time
+```
+
+### 10.2 Choose the domain provider (the order matters)
+
+`DOMAIN_PROVIDER` decides what happens when an owner adds a domain:
+
+| Value                         | What adding a domain does                                                                                                                                        | Use it for                                                         |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `manual` (default when unset) | checks DNS only; no certificate is issued, so a clinic domain can't serve HTTPS                                                                                  | the guided screen and diagnostics test (11.3), with no real domain |
+| `pages`                       | **calls Cloudflare straight away** and adds the hostname to the `medoflow` Pages project (only the later checks wait for DNS); Cloudflare issues the certificate | the real-domain run (11.4) and real clinics                        |
+| `cloudflare`                  | Cloudflare for SaaS; needs a zone MedoFlow owns                                                                                                                  | not used today                                                     |
+
+So run 11.3 **before** switching to `pages`. Under `pages`, never add a hostname you don't control (such as `www.example.com`): it would be registered on the Pages project and use one of its 100 free custom-domain slots.
+
+### 10.3 Render environment (Render → medoflow-backend → Environment)
+
+| Key                                                                                                                | Value                                                                     | Notes                                                                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DOMAIN_PROVIDER`                                                                                                  | `manual` for 11.3, then `pages` for 11.4                                  | not in `render.yaml`; unset means `manual`                                                                                                                                                    |
+| `SITE_CNAME_TARGET`                                                                                                | `medoflow.pages.dev`                                                      | under `pages` it defaults to `<CF_PAGES_PROJECT>.pages.dev`; set it for `manual` too so the records shown are the real target                                                                 |
+| `CF_PAGES_API_TOKEN`                                                                                               | Cloudflare token with **Account · Cloudflare Pages · Edit** only (secret) | required by `pages`; boot is fatal in production without it. The same token turns on CTO-26 automatic clinic addresses                                                                        |
+| `CF_ACCOUNT_ID`                                                                                                    | the Cloudflare account id                                                 | required by `pages`                                                                                                                                                                           |
+| `CF_PAGES_PROJECT`                                                                                                 | `medoflow`                                                                | the default; set it explicitly                                                                                                                                                                |
+| `BILLING_MODE`                                                                                                     | `demo` (already in `render.yaml`)                                         | every plan gets the top site limits, so the seeded FREE Demo Clinic can add custom domains. In a real `trial` deployment FREE allows 0 and you get **Custom domains are on paid plans** (402) |
+| `PLATFORM_REVIEW_EMAIL` and SMTP (`SMTP_HOST` …)                                                                   | optional                                                                  | the Pages capacity alert e-mails every active platform admin (and `PLATFORM_REVIEW_EMAIL`); without SMTP it is only logged                                                                    |
+| `DOMAIN_CONNECT_PROVIDER_ID`, `DOMAIN_CONNECT_SERVICE_ID`, `DOMAIN_CONNECT_KEY_HOST`, `DOMAIN_CONNECT_PRIVATE_KEY` | leave unset                                                               | Domain Connect stays dormant until MedoFlow owns a domain (§6, step 4)                                                                                                                        |
+
+Saving restarts the server. Check the boot log: no `FATAL` line mentions `DOMAIN_PROVIDER` or `CF_PAGES`.
+
+**Check:** the Pages project `medoflow` exists and serves `https://medoflow.pages.dev` (the "Front door (Pages)" workflow has been run with an empty label). `curl -sI https://medoflow.pages.dev | head -1` should say `HTTP/2 200`.
+
+### 10.4 Database seed
+
+The guide uses the seeded **Demo Clinic** (tenant slug `demo`, plan FREE, already APPROVED) and its owner `admin@medoflow.test`. If the database was reset or the accounts are missing, run the idempotent seed (database shell from 11.1):
+
+```zsh
+cd backend && DATABASE_URL="$NEW_OWNER_URL" corepack pnpm exec prisma db seed && cd ..
+#   → "Seed complete: tenant: Demo Tenant / clinic: Demo Clinic" and the 5 logins
+```
+
+## 11. Manual test guide on the deployed dev environment
+
+Everything here runs on the hosted app with the seeded `@medoflow.test` accounts (password `test1234`). No patient data is involved.
+
+### 11.1 Before you start
+
+| What                       | Value                                                                            |
+| -------------------------- | -------------------------------------------------------------------------------- |
+| App                        | `https://medoflow.pages.dev` (or the Workers address in Render's `FRONTEND_URL`) |
+| API                        | `https://medoflow-backend-6pd5.onrender.com/api/v1`                              |
+| Clinic owner               | `admin@medoflow.test` / `test1234` (Demo Clinic, `SUPER_ADMIN`)                  |
+| Front desk (negative test) | `frontdesk@medoflow.test` / `test1234`                                           |
+
+A read-only database shell for the checks (Docker Desktop running). Read the owner URL without echoing it:
+
+```zsh
+printf 'Aiven owner URL: '; read -rs NEW_OWNER_URL; echo; export NEW_OWNER_URL
+psql_() { docker run --rm -i postgres:17 psql "$NEW_OWNER_URL" "$@"; }
+psql_ -c "select current_user;"     # → avnadmin
+```
+
+An API helper for the owner (zsh):
+
+```zsh
+API=https://medoflow-backend-6pd5.onrender.com/api/v1
+CL="X-MedoFlow-Client: web"
+P() { node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const d=JSON.parse(s);console.log($1)})" }
+login() { curl -s -H "$CL" -H 'content-type: application/json' -d "{\"email\":\"$1\",\"password\":\"test1234\"}" $API/auth/login | P 'd.data.accessToken' }
+AT=$(login admin@medoflow.test)
+req()  { curl -s -X $1 -H "$CL" -H "authorization: Bearer $AT" -H 'content-type: application/json' ${3:+-d "$3"} $API$2 }
+code() { curl -s -o /dev/null -w '%{http_code}' -X $1 -H "$CL" -H "authorization: Bearer $AT" -H 'content-type: application/json' ${3:+-d "$3"} $API$2 }
+echo ${AT:0:12}…                     # a token prefix, not empty
+```
+
+A cold Render server can take up to a minute on the first call.
+
+### 11.2 Which track to run
+
+| Track        | Needs                                                       | Proves                                                                                                                                                                                        |
+| ------------ | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **A** (11.3) | `DOMAIN_PROVIDER=manual`, no domain                         | AC1 and AC2 up to "Verified": provider detection, relative hosts, copy buttons, per-record diagnostics, automatic polling, throttling, Domain Connect off, primary refused, owner-only routes |
+| **B** (11.4) | `DOMAIN_PROVIDER=pages` + Pages token, a domain you control | AC2 all the way to **Live**, and AC4 (`check-domain-posture` PASS)                                                                                                                            |
+
+### 11.3 Track A: guided screen without a real domain (`DOMAIN_PROVIDER=manual`)
+
+**API checks** (terminal, helpers from 11.1). `www.example.com` is owned by IANA and safe to look up.
+
+```zsh
+ADD=$(req POST /site/domains '{"hostname":"www.example.com"}'); ID=$(echo $ADD | P 'd.data.id')
+echo "A-1 added: $(echo $ADD | P "d.data.stage + ' zone=' + d.data.zone + ' provider=' + (d.data.dnsProvider && d.data.dnsProvider.key)")"
+echo "A-2 records: $(echo $ADD | P "d.data.records.map(r => r.type + ' ' + r.host + ' -> ' + r.value).join(' | ')")"
+echo "A-3 per-record: $(req GET /site/domains/$ID/status | P "d.data.checks.map(c => c.type + (c.ok ? ' ok' : ' NO: ' + c.message)).join(' | ')")"
+T1=$(req GET /site/domains/$ID/status | P 'd.data.lastCheckedAt'); T2=$(req GET /site/domains/$ID/status | P 'd.data.lastCheckedAt')
+echo "A-4 throttled: $([ "$T1" = "$T2" ] && echo yes || echo no)"
+echo "A-5 connect: $(req GET /site/domains/$ID/connect | P 'JSON.stringify(d.data)')"
+echo "A-6 bad return state: $(code POST /site/domains/$ID/connect/return '{"state":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}')"
+echo "A-7 primary before live: $(code POST /site/domains/$ID/primary)"
+AT=$(login frontdesk@medoflow.test); echo "A-8 front desk: $(code GET /site/domains/$ID/status)"; AT=$(login admin@medoflow.test)
+```
+
+**Expect:**
+
+```
+A-1 added: dns zone=example.com provider=other
+A-2 records: CNAME www -> medoflow.pages.dev | TXT _medoflow-verify.www -> medoflow-verify=<32 hex>
+A-3 per-record: CNAME NO: www.example.com has an A record (…) instead of a CNAME to medoflow.pages.dev. Delete the A record, then add the CNAME | TXT NO: TXT record _medoflow-verify.www.example.com not found yet …
+A-4 throttled: yes
+A-5 connect: {"available":false,"reason":"not_configured"}
+A-6 bad return state: 400
+A-7 primary before live: 409
+A-8 front desk: 403
+```
+
+`www.example.com` is sometimes a CNAME; A-3 then reads "points to … expected medoflow.pages.dev". Either way it is the real DNS answer. If A-1 shows `zone=null provider=null`, the server's DNS lookup timed out (5 s); re-check with **Check now**.
+
+**Browser checks.** Sign in at the app as `admin@medoflow.test` → sidebar **Website → Domains**.
+
+| #   | Do                                                                                                                                                | Expect                                                                                                                                                                                               |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| W-1 | Look at `www.example.com` under **Your own domain**                                                                                               | the stepper **DNS records → Verified → HTTPS certificate → Live** is on DNS records; host `www` and `_medoflow-verify.www` with the full names in grey under them; each copy button copies its value |
+| W-2 | Wait about 10 s without clicking                                                                                                                  | the **Check** column shows ✗ with the A-record and TXT messages from A-3; the note "Checking automatically. You can leave this page; we keep checking in the background."                            |
+| W-3 | Type a domain whose DNS is at GoDaddy, Namecheap, Cloudflare or Squarespace (any you can name; adding it doesn't change its DNS) → **Add domain** | "We detected **&lt;provider&gt;** manages DNS for …", an open-DNS-settings link and numbered steps in that provider's wording                                                                        |
+| W-4 | Leave the page open for 30 minutes (or come back later)                                                                                           | polling slows to every 30 s after 10 minutes and stops at 30 minutes with **Check again**                                                                                                            |
+| W-5 | Press **Check now**                                                                                                                               | a real check runs at once and the list updates (audited as before)                                                                                                                                   |
+| W-6 | Remove each test domain with its bin icon (**Remove &lt;host&gt;**)                                                                               | it disappears; the free subdomain stays                                                                                                                                                              |
+
+**Database checks:**
+
+```zsh
+psql_ -c "select hostname, kind, status, stage, \"dnsProvider\", zone, \"lastCheckedAt\" from \"SiteDomain\" where kind = 'CUSTOM' order by \"createdAt\" desc limit 5;"
+#   → www.example.com: stage dns, zone example.com, dnsProvider other (before W-6)
+psql_ -c "select action, \"performedById\" is null as system, \"createdAt\" from \"AuditLog\" where \"entityType\" = 'SiteDomain' order by \"createdAt\" desc limit 10;"
+#   → SITE_DOMAIN_ADDED for each add, SITE_DOMAIN_CHECK_FAILED for Check now, SITE_DOMAIN_REMOVED for W-6; no row per poll
+```
+
+The 5-minute background check (`cron:domain-recheck`) keeps running while the domain exists; it writes an audit row only when the stage changes.
+
+### 11.4 Track B: a real domain, all the way to Live (`DOMAIN_PROVIDER=pages`)
+
+Do 10.3 with `DOMAIN_PROVIDER=pages` first, and use a hostname under a domain you control, for example `clinic-test.<your-domain>`. Run this on a weekday while you can watch the screen for about 15 minutes.
+
+1. App, as `admin@medoflow.test` → **Website → Domains → Your own domain** → `clinic-test.<your-domain>` → **Add domain**.
+   - Expect the stepper on **DNS records**, the detected provider's steps, and two records: CNAME `clinic-test` → `medoflow.pages.dev`, and TXT `_medoflow-verify.clinic-test` → `medoflow-verify=<token>`.
+   - In Cloudflare → Workers & Pages → `medoflow` → **Custom domains**, the hostname now appears as pending. That is the `pages` provider registering it.
+   - A root domain (`<your-domain>` itself) is refused with **Add www.&lt;your-domain&gt; instead**. That's expected: Pages can't take an apex on a zone outside Cloudflare.
+2. At your DNS provider, add both records exactly as shown (host names relative to your zone). If the zone is on Cloudflare, set the CNAME to **DNS only** (grey cloud). Remove any CAA records that don't allow Let's Encrypt or Google Trust Services.
+3. Leave the Domains screen open. The stepper should move on its own:
+   - **DNS records → Verified** within a few minutes of DNS propagating (toast "DNS records found. Setting up HTTPS");
+   - **HTTPS certificate** while Cloudflare issues it (toast "HTTPS certificate issued. Almost live");
+   - **Live** once our HTTPS probe gets the Worker's HSTS header (pill **Live**).
+
+   Record the screen. If it stalls, the red line under the stepper names the problem (for example "CNAME … points to X, expected medoflow.pages.dev").
+
+4. Open `https://clinic-test.<your-domain>`. The Demo Clinic's site renders if it has a published website. If it has none, you see **There's no website here**; that still proves routing and HTTPS. Publish a site first (Website → Browse templates → Use this template → Publish) for the full check.
+5. Press **Make primary**. Expect the tip on forwarding the root domain at your provider.
+6. Posture and DNS (terminal):
+
+   ```zsh
+   dig +short CNAME clinic-test.<your-domain>                      # → medoflow.pages.dev.
+   dig +short TXT _medoflow-verify.clinic-test.<your-domain>      # → "medoflow-verify=<token>"
+   cd backend && npx ts-node --transpile-only scripts/check-domain-posture.ts clinic-test.<your-domain> \
+     --cors-from https://clinic-test.<your-domain> --cors-path /api/v1/health; cd ..
+   #   → every line PASS
+   ```
+
+   Paste the output into §4.3. If TLS 1.0/1.1 is accepted on the clinic host, note it under §8: that is Cloudflare's setting for Pages custom domains.
+
+7. Database:
+
+   ```zsh
+   psql_ -c "select hostname, status, stage, \"sslStatus\", \"liveAt\" from \"SiteDomain\" where hostname = 'clinic-test.<your-domain>';"
+   #   → VERIFIED, stage live, sslStatus active, liveAt set
+   psql_ -c "select action, \"newValue\" from \"AuditLog\" where \"entityType\" = 'SiteDomain' order by \"createdAt\" desc limit 6;"
+   #   → SITE_DOMAIN_STAGE rows (verified, ssl, live), SITE_DOMAIN_LIVE, and the primary change
+   ```
+
+8. Clean up when done: on the Domains screen make the free subdomain primary again, then **Remove** `clinic-test.<your-domain>`. Expect it to disappear from Cloudflare's Custom domains list too (removal at the provider is best effort; delete it there by hand if it remains). Remove the two DNS records at your provider.
+
+### 11.5 Result sheet
+
+| Check                      | Pass? | Notes |
+| -------------------------- | ----- | ----- |
+| 10.1 release and migration |       |       |
+| A-1 to A-8                 |       |       |
+| W-1 to W-6                 |       |       |
+| Database checks (11.3)     |       |       |
+| Track B steps 1 to 8 (AC4) |       |       |

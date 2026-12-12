@@ -1,11 +1,12 @@
 'use client'
 
 import React, { useState, useEffect, useCallback, useRef } from 'react'
+import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import * as consultationApi from '@/lib/consultationApi'
 import * as aiScribeApi from '@/lib/aiScribeApi'
 import { createVisitRecord, getVisitByAppointment } from '@/lib/patientApi'
-import { apiErrorOf } from '@/lib/apiError'
+import { apiErrorOf, type ApiErrorInfo } from '@/lib/apiError'
 import { startConsultationRecordingFlow } from '@/lib/consultationRecordingFlow'
 import { useAudioRecorder } from '@/hooks/useAudioRecorder'
 import { useAppToast } from '@/hooks/useAppToast'
@@ -121,7 +122,7 @@ export default function ConsultationRoomPage() {
     []
   )
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<ApiErrorInfo | null>(null)
   const [uploading, setUploading] = useState(false)
   const [transcribing, setTranscribing] = useState(false)
   const [manualNoteOpen, setManualNoteOpen] = useState(false)
@@ -154,7 +155,7 @@ export default function ConsultationRoomPage() {
   const scribe = useScribeSession({ by: 'id', sessionId: scribeSessionId })
   const scribeStatus = scribe.session?.status
 
-  const showError = useCallback((err: unknown) => setError(apiErrorOf(err).message), [])
+  const showError = useCallback((err: unknown) => setError(apiErrorOf(err)), [])
 
   // ----- Live captions while recording (WS2) -----
   const liveSessionId = session?.id
@@ -442,15 +443,46 @@ export default function ConsultationRoomPage() {
   }
 
   if (error && !session) {
+    // F3.2: this used to be a red box headed "Error" with the raw string and
+    // one Go Back button, a dead end. Two of the three ways to land here are
+    // ordinary, explainable situations, not faults: the appointment is another
+    // clinician's, or its consultation day has passed. Both get a plain
+    // heading and a way onward to the visit itself.
+    const isAnotherClinician = error.code === 'forbidden'
+    const isClosedWindow = error.code === 'consultation_window_closed'
+    const expected = isAnotherClinician || isClosedWindow
+    const heading = isAnotherClinician
+      ? error.providerName
+        ? `This appointment is ${error.providerName}'s`
+        : 'This appointment is another clinician’s'
+      : isClosedWindow
+        ? 'This consultation has closed'
+        : 'Error'
+
     return (
       <PageContainer>
-        <AppCard className="max-w-2xl mx-auto border-red-200">
-          <AppCardContent className="p-8 text-center bg-red-50/50">
-            <h2 className="text-lg font-semibold text-red-800 mb-2">Error</h2>
-            <p className="text-red-700 mb-6">{error}</p>
-            <AppButton variant="danger" onClick={() => router.back()}>
-              Go Back
-            </AppButton>
+        <AppCard
+          className={`mx-auto max-w-2xl ${expected ? 'border-slate-200' : 'border-red-200'}`}
+        >
+          <AppCardContent className={`p-8 text-center ${expected ? '' : 'bg-red-50/50'}`}>
+            <h2
+              className={`mb-2 text-lg font-semibold ${expected ? 'text-slate-900' : 'text-red-800'}`}
+            >
+              {heading}
+            </h2>
+            <p className={`mb-6 ${expected ? 'text-slate-600' : 'text-red-700'}`}>
+              {error.message}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <AppButton variant="outline" asChild>
+                <Link href={`/dashboard/provider/appointments/${appointmentId}`}>
+                  View visit details
+                </Link>
+              </AppButton>
+              <AppButton variant={expected ? 'outline' : 'danger'} onClick={() => router.back()}>
+                Go back
+              </AppButton>
+            </div>
           </AppCardContent>
         </AppCard>
       </PageContainer>
@@ -589,7 +621,7 @@ export default function ConsultationRoomPage() {
         <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3 mb-6">
           <span className="text-red-500 text-lg">⚠</span>
           <div>
-            <p className="text-sm text-red-800">{error}</p>
+            <p className="text-sm text-red-800">{error.message}</p>
             <button
               onClick={() => setError(null)}
               className="text-xs text-red-500 hover:text-red-700 underline mt-1"

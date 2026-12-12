@@ -62,6 +62,10 @@ export const errorHandler = (
   if (apiErr.affectedAppointments && Array.isArray(apiErr.affectedAppointments)) {
     response.affectedAppointments = apiErr.affectedAppointments
   }
+  // F3.2: lets the consultation screen name the clinician rather than echo a string.
+  if (apiErr.providerName) {
+    response.providerName = apiErr.providerName
+  }
 
   return res.status(statusCode).json(response)
 }

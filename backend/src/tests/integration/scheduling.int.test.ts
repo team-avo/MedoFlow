@@ -613,7 +613,9 @@ describe('B1.3: set-based getAvailableDatesInRange', () => {
     const week = await countOps(range(7))
     const quarter = await countOps(range(90))
     // service + providers + appointments + holds + unavailabilities
-    expect(week).toBeLessThanOrEqual(5)
+    // + external busy windows (CTO-37)
+    expect(week).toBeLessThanOrEqual(6)
+    // The property that matters: the cost does not grow with the window.
     expect(quarter).toBe(week)
 
     const legacyWeek = await countOps(legacyRange(7))

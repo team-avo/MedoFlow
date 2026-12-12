@@ -1,5 +1,6 @@
 import api from './api'
 import type { RxCartResult, RxConfirmation } from './rxCartApi'
+import type { FollowUpConfirmation } from './followUpApi'
 
 export type AIScribeStatus =
   | 'RECORDING'
@@ -225,6 +226,8 @@ export const regenerateDraft = async (sessionId: string): Promise<AIScribeSessio
 export interface ApproveInput {
   /** The provider-confirmed products (B5.2 / B5.3). */
   rxConfirmation?: RxConfirmation
+  /** F2: book the held follow-up slot and tell the patient. */
+  followUpConfirmation?: FollowUpConfirmation
   /** "Approve & send": publish the reviewed patient summary in the same step (B2.4). */
   sendToPatient?: boolean
   /** The final on-screen text, saved together with the approval. */

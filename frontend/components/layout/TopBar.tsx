@@ -10,6 +10,7 @@ import {
   HelpCircle,
   LogOut,
   Menu,
+  Plug,
   Settings,
   User as UserIcon,
 } from 'lucide-react'
@@ -291,6 +292,15 @@ export function TopBar({ onOpenMobileNav, onRestartTour }: TopBarProps) {
                   <HelpCircle className="h-4 w-4 text-slate-400" />
                   Restart tour
                 </button>
+                {/* CTO-37: where a doctor connects their Google Calendar. */}
+                <Link
+                  href="/dashboard/settings/integrations"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex items-center gap-2 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
+                >
+                  <Plug className="h-4 w-4 text-slate-400" />
+                  Integrations
+                </Link>
                 <Link
                   href="/dashboard/settings"
                   onClick={() => setMenuOpen(false)}

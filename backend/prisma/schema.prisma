@@ -200,6 +200,12 @@ enum RxProposalStatus {
   CANCELLED
 }
 
+enum FollowUpProposalStatus {
+  PENDING
+  CONFIRMED
+  DISMISSED
+}
+
 enum RxMatchStatus {
   MATCHED
   AMBIGUOUS
@@ -448,10 +454,12 @@ model Clinic {
   breakGlassGrants          BreakGlassGrant[]
   rxOrderProposals          RxOrderProposal[]
   rxOrderLines              RxOrderLine[]
+  followUpProposals         FollowUpProposal[]
   patientCommerceProfiles   PatientCommerceProfile[]
   clinicProfile             ClinicProfile?
   notifications             Notification[]
   checkoutLinkTokens        CheckoutLinkToken[]
+  appointmentLinkTokens     AppointmentLinkToken[]
   siteLaunch                SiteLaunch?
   storeConnections          StoreConnection[]
   catalogImports            CatalogImport[]
@@ -743,6 +751,7 @@ model User {
   patientPackages               PatientPackage[]           @relation("PatientPackages")
   patientSubscriptions          PatientSubscription[]      @relation("PatientSubscriptions")
   rxOrderProposals              RxOrderProposal[]          @relation("RxProposalPatient")
+  followUpProposals             FollowUpProposal[]         @relation("FollowUpProposalPatient")
   commerceProfiles              PatientCommerceProfile[]   @relation("PatientCommerceProfiles")
 
   @@index([customRoleId])
@@ -828,6 +837,7 @@ model Provider {
   commissionRules        CommissionRule[]
   commissionRecords      CommissionRecord[]
   rxOrderProposals       RxOrderProposal[]
+  followUpProposals      FollowUpProposal[]
   prescribedCartItems    CartItem[]                   @relation("CartItemPrescribedBy")
   scribeTemplate         ScribeTemplate?              @relation(fields: [scribeTemplateId], references: [id], onDelete: SetNull)
 
@@ -1318,18 +1328,29 @@ model Membership {
   @@index([clinicId])
 }
 
+/// CTO-37: one connection per user per clinic, so the owner and each doctor
+/// hold their own Google consent. `accessToken` / `refreshToken` are sealed by
+/// the Prisma extension (utils/fieldCrypto) and are nulled on disconnect, which
+/// is why they are nullable. Disconnect is soft so the audit trail survives.
 model GoogleCalendarConnection {
-  id           String    @id @default(cuid())
-  userId       String
-  clinicId     String
-  email        String
-  accessToken  String
-  refreshToken String?
-  tokenType    String?
-  scope        String?
-  expiryDate   DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id             String    @id @default(cuid())
+  userId         String
+  clinicId       String
+  email          String
+  accessToken    String?
+  refreshToken   String?
+  tokenType      String?
+  scope          String?
+  expiryDate     DateTime?
+  /// CONNECTED | DISCONNECTED | ERROR
+  status         String    @default("CONNECTED")
+  /// Which calendar we read busy times from and write appointments to.
+  calendarId     String    @default("primary")
+  lastBusySyncAt DateTime?
+  lastError      String?
+  disconnectedAt DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   user   User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   clinic Clinic                @relation(fields: [clinicId], references: [id], onDelete: Cascade)
@@ -1337,18 +1358,28 @@ model GoogleCalendarConnection {
 
   @@unique([userId, clinicId])
   @@index([clinicId])
+  @@index([clinicId, status])
 }
 
+/// CTO-37: two kinds of row, told apart by `source`.
+///   INBOUND_BUSY          - an opaque busy window read from the doctor's
+///                           calendar via freebusy. Blocks availability.
+///                           `summary` is always null: freebusy returns no
+///                           titles, so a personal event name cannot land here.
+///   OUTBOUND_APPOINTMENT  - an event WE wrote for a MedoFlow appointment.
+/// `appointmentId` is deliberately not a foreign key: this table also holds
+/// purely external rows, so a cascade against Appointment would fight the
+/// data-lifecycle purges.
 model GoogleCalendarEvent {
   id            String   @id @default(cuid())
   connectionId  String
   clinicId      String
   providerId    String?
   googleEventId String
+  source        String   @default("INBOUND_BUSY")
   summary       String?
   startTime     DateTime
   endTime       DateTime
-  meetLink      String?
   status        String
   appointmentId String?
   createdAt     DateTime @default(now())
@@ -1359,8 +1390,13 @@ model GoogleCalendarEvent {
   provider   Provider?                @relation(fields: [providerId], references: [id], onDelete: SetNull)
 
   @@unique([connectionId, googleEventId])
+  /// One outbound event per appointment per connection. Postgres allows many
+  /// NULLs here, so inbound rows are unaffected and outbound gets idempotency.
+  @@unique([connectionId, appointmentId])
   @@index([clinicId, startTime])
   @@index([providerId, startTime])
+  @@index([providerId, source, startTime])
+  @@index([clinicId, appointmentId])
 }
 
 model VisitRecord {
@@ -1431,6 +1467,7 @@ model AIScribeSession {
   clinic              Clinic               @relation(fields: [clinicId], references: [id], onDelete: Cascade)
   consultationSession ConsultationSession?
   rxOrderProposal     RxOrderProposal?
+  followUpProposal    FollowUpProposal?
 
   @@index([visitRecordId])
   @@index([providerId])
@@ -2088,6 +2125,45 @@ model RxOrderProposal {
   @@index([patientId])
 }
 
+/// F2: the follow-up visit the provider and patient agreed out loud, with the
+/// slot held for it until the note is approved. One per scribe session.
+///
+/// The hold is a plain SlotHold, so the existing advisory locks, in-lock
+/// availability re-validation and expiry sweep all apply unchanged.
+model FollowUpProposal {
+  id                String                  @id @default(cuid())
+  clinicId          String
+  aiScribeSessionId String                  @unique
+  appointmentId     String
+  patientId         String
+  providerId        String
+  /// Whole days from the visit to the proposal, as the scribe heard it.
+  intervalDays      Int
+  /// What was actually said. PHI: sealed by field-level encryption.
+  rawText           String?                 @db.Text
+  proposedStart     DateTime
+  proposedEnd       DateTime
+  /// The held slot, released when the proposal is confirmed or dismissed.
+  slotHoldId        String?
+  /// Set when booking failed, so the doctor can see why and retry.
+  lastError         String?                 @db.Text
+  status            FollowUpProposalStatus  @default(PENDING)
+  bookedAppointmentId String?
+  confirmedById     String?
+  confirmedAt       DateTime?
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+
+  clinic   Clinic          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  session  AIScribeSession @relation(fields: [aiScribeSessionId], references: [id], onDelete: Cascade)
+  provider Provider        @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  patient  User            @relation("FollowUpProposalPatient", fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@index([clinicId])
+  @@index([clinicId, status])
+  @@index([patientId])
+}
+
 /// One detected order. Every scribe order becomes exactly one line, so nothing
 /// is dropped: unmatched text stays here as UNMAPPED / MANUAL.
 model RxOrderLine {
@@ -2175,6 +2251,25 @@ model Notification {
 /// A patient's checkout link for a cart built from the AI scribe (CTO-32).
 /// Only a hash of the token is stored. The link needs the patient to sign in
 /// as the cart's own patient; it expires after 72 hours.
+/// F2: the patient's own link to cancel or rebook a follow-up. Only a
+/// SHA-256 hash of the token is stored, and only the owning patient may open it.
+model AppointmentLinkToken {
+  id            String    @id @default(cuid())
+  clinicId      String
+  appointmentId String
+  patientId     String
+  tokenHash     String    @unique
+  expiresAt     DateTime
+  /// First time the patient opened it.
+  usedAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@index([clinicId])
+  @@index([appointmentId])
+}
+
 model CheckoutLinkToken {
   id        String    @id @default(cuid())
   clinicId  String

@@ -38,6 +38,7 @@ import {
 import { createAiScribeWorker } from '../queues/aiScribeQueue'
 import { createSiteLaunchWorker } from '../site/services/siteLaunchService'
 import { createCatalogImportWorker } from '../services/catalogImport/service'
+import { createGoogleCalendarSyncWorker } from '../services/googleCalendar/sync'
 
 const ENV_KEYS = ['REDIS_URL', 'BULLMQ_DRAIN_DELAY_SECONDS', 'BULLMQ_STALLED_INTERVAL_MS'] as const
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {}
@@ -108,6 +109,7 @@ describe('every worker uses the idle tuning', () => {
     ['ai-scribe-processing', () => createAiScribeWorker()],
     ['site-launch', () => createSiteLaunchWorker()],
     ['catalog-import', () => createCatalogImportWorker()],
+    ['google-calendar-sync', () => createGoogleCalendarSyncWorker()],
   ])('%s', (queueName, create) => {
     expect(create()).not.toBeNull()
     const opts = workerOpts[queueName]

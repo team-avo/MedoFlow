@@ -17,6 +17,7 @@ import { NoteHistoryModal } from '@/components/visit/NoteHistoryModal'
 import { ClinicalTimelineCard } from './ClinicalTimelineCard'
 import { LongitudinalPanel } from './LongitudinalPanel'
 import { ScribeReviewPanel } from './ScribeReviewPanel'
+import { DayPeekCard } from '@/components/calendar/DayPeekCard'
 import { TranscriptCard } from './TranscriptCard'
 import { ScribeApprovedPanel, ScribeFailedPanel, ScribeProcessingPanel } from './ScribeStatusPanels'
 
@@ -106,6 +107,8 @@ export function ScribeWorkspace({ scribe, onManual, uploadProgress }: Props) {
         )}
         {session.timeline && <ClinicalTimelineCard timeline={session.timeline} />}
         {reviewing && <LongitudinalPanel sessionId={session.id} />}
+        {/* F2: the doctor's own day, without leaving the note. */}
+        <DayPeekCard />
       </div>
 
       <NoteHistoryModal

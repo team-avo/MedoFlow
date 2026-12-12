@@ -104,9 +104,15 @@ export function TodayAppointmentsCard({ className }: { className?: string }) {
                   <p className="truncate text-sm font-medium text-slate-900">
                     {a.patient?.name ?? 'Patient'}
                   </p>
+                  {/* F3.1: the clinician is always named, in the same words
+                      the rest of the product uses, and is not reduced to grey
+                      subtext that disappears when there is no provider. */}
                   <p className="truncate text-xs text-slate-500">
                     {a.service?.name}
-                    {a.provider ? ` with ${a.provider.firstName} ${a.provider.lastName}` : ''}
+                    {' · '}
+                    <span className="font-semibold text-slate-600">
+                      {a.provider ? `Dr. ${a.provider.lastName}` : 'Unassigned'}
+                    </span>
                   </p>
                 </div>
                 <StatusBadge variant="appointment" status={a.status} />
