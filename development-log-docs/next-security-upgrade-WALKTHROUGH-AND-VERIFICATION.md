@@ -4,7 +4,7 @@
 
 **Trigger:** found while building F2/F3 and recorded in that branch's §9. The pinned Next.js **16.4.2** carries **seven open advisories**, and the warning is not only noise: **`next build` and `next dev` both exited 1 on their first run of every session** and needed the command repeated.
 
-This is a dependency bump and nothing else. No application code changed.
+This is a dependency bump and nothing else. No application code changed. A second, unrelated advisory cluster surfaced on CI while this was in review (`cross-spawn`, reachable through `argon2`); it is pre-existing on `development` and is fixed here too, because it blocks the same gate. See §3.1.
 
 ---
 
@@ -57,6 +57,29 @@ So the first `next build` of a session exited 1 — which broke the Playwright r
 | `pnpm-lock.yaml`        | Re-resolved. `next@16.4.6` is the only Next version in the tree                                              |
 
 No application code, no configuration, no test changed.
+
+### 3.1 cross-spawn, found on CI
+
+Opening the PR surfaced a separate failure in the **backend** dependency gate, nothing
+to do with Next: three advisories against **`cross-spawn`**, reachable at
+`backend > argon2 > cross-env > cross-spawn`.
+
+| Severity | Advisory                                                                 | Fixed in |
+| -------- | ------------------------------------------------------------------------ | -------- |
+| critical | [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) | 7.1.0    |
+| high     | [GHSA-m6qr-m48x-3xhh](https://github.com/advisories/GHSA-m6qr-m48x-3xhh) | 7.1.0    |
+| high     | [GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f) | 7.1.1    |
+
+These were published after `development`'s last green run, so they fail every PR's
+backend gate now, not just this one. The fix is a `pnpm.overrides` entry,
+`"cross-spawn@<7.1.1": "^7.1.1"` (resolves to **7.1.2**), in the same range-targeted
+style as the overrides already in that block. An override, not a dated exception,
+because it is a drop-in patch with no reason to carry the risk. Verified:
+
+```
+node backend/scripts/audit-backend.js
+#   ✓ no unaccepted high/critical advisories in backend production dependencies
+```
 
 **Why 16.4.6 and not 16.5.1 (the current `latest`).** 16.4.5 is the _minimum_ that clears all seven; 16.4.6 is the newest patch on that same minor line. Staying inside 16.4.x means no minor-version behaviour change to re-qualify — the smallest diff that fully solves the problem. 16.5.x remains available as a separate, deliberate upgrade.
 
