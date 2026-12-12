@@ -1,6 +1,6 @@
 /**
  * F2: the shared day/week schedule grid. The cases that matter are the two
- * bugs the old per-cell rendering had — a double-booked slot showed only one
+ * bugs the old per-cell rendering had: a double-booked slot showed only one
  * visit, and a visit starting off the half-hour showed none at all.
  */
 import { describe, expect, it, vi } from 'vitest'
@@ -73,7 +73,7 @@ describe('ScheduleGrid', () => {
   it('names the day and the meridiem in the block label', () => {
     // Pinned, or the clock moves with whoever runs the suite.
     vi.stubEnv('NEXT_PUBLIC_DISPLAY_TIMEZONE', 'UTC')
-    // The block's visible text is a bare "4:30" — unambiguous on screen,
+    // The block's visible text is a bare "4:30", unambiguous on screen,
     // because the column header gives the day and the hour rail gives the half
     // of the day. A screen reader gets neither, so the label must carry both.
     render(

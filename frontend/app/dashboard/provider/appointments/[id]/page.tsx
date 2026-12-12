@@ -165,7 +165,7 @@ export default function ProviderAppointmentDetailPage() {
 
   // F3.4: a past visit's consultation room is closed. The server refuses it;
   // this stops the UI offering buttons that can only fail. Writing the note up
-  // is NOT blocked — the AI Scribe console below stays reachable.
+  // is NOT blocked: the AI Scribe console below stays reachable.
   const roomOpen = canOpenConsultation(appointment)
   const roomClosedReason = consultationClosedReason(appointment)
 

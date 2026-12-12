@@ -232,7 +232,7 @@ describe('approving the note', () => {
     expect(await slotOffered(proposal.proposedStart)).toBe(false)
   })
 
-  it('tells the patient the clinic, the time and the link — and nothing clinical', async () => {
+  it('tells the patient the clinic, the time and the link, and nothing clinical', async () => {
     const { sessionId } = await draftedSession()
     const proposal = await proposalFor(sessionId)
     const res = await approve(sessionId, {

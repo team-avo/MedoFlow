@@ -3,13 +3,13 @@
  *
  * Khush opened a Dec 8 visit on Dec 9 and the room let him straight in,
  * minting a fresh 24-hour join token for a consultation that was over. The
- * server now refuses it in four places; this is the browser half — the
+ * server now refuses it in four places; this is the browser half, the
  * unconditional "Join Virtual Room" buttons on the visit page, which are the
  * most likely route he took.
  *
  * Note what is deliberately NOT locked: the AI Scribe console. Blocking
  * documentation on a past visit would be a worse bug than the one being
- * fixed — notes are routinely written up the next morning.
+ * fixed: notes are routinely written up the next morning.
  */
 import { expect, test } from '@playwright/test'
 import { installMockApi } from './mockApi'

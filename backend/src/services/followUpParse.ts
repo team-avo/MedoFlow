@@ -4,7 +4,7 @@
  * Mirrors `parseScribeOrders` in rxMappingService: accept whatever shape the
  * model produced, keep only what is clearly stated, and never invent one. A
  * follow-up becomes a held slot and then a booked appointment, so a wrong
- * one costs the clinic a real appointment slot — the bar for keeping it is
+ * one costs the clinic a real appointment slot; the bar for keeping it is
  * deliberately high.
  */
 

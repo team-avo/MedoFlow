@@ -6,7 +6,7 @@
  * Khush asked for this where the doctor already is: mid-consultation, the
  * question is "what does the rest of my day look like", and leaving the
  * review screen to answer it loses the draft in progress. So it is a
- * disclosure in the right rail, read-only — clicking a visit here would take
+ * disclosure in the right rail, read-only; clicking a visit here would take
  * the doctor away from the note they are writing, which is the opposite of
  * what this is for.
  *

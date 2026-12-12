@@ -4,7 +4,7 @@
  *  - a doctor opens Calendar from the sidebar and sees their week;
  *  - two visits in the SAME slot both render, side by side. This is the bug
  *    the old provider-only page had: it used `.find()`, so the second visit
- *    was silently dropped — a calendar that hides a visit is worse than none;
+ *    was silently dropped, a calendar that hides a visit is worse than none;
  *  - a visit that does not start on a half-hour boundary is still drawn. The
  *    old grid compared a fractional offset to a row index, so a 09:15 visit
  *    was invisible entirely;
@@ -108,7 +108,7 @@ test('two visits in the same slot both render, side by side', async ({ page }) =
   await page.goto('/dashboard/calendar')
   await page.getByRole('button', { name: 'Day', exact: true }).click()
 
-  // Both are present — the old grid dropped the second.
+  // Both are present: the old grid dropped the second.
   await expect(page.getByLabel(/Ama Boateng at /)).toBeVisible()
   await expect(page.getByLabel(/Bo Lindqvist at /)).toBeVisible()
 

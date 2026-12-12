@@ -12,7 +12,7 @@ export const followUpIdParamSchema = z.object({ id }).strict()
  * PUT /follow-ups/proposals/:id/slot: the doctor picked a different time.
  *
  * `.strict()` so a stray field is a 400 rather than a silently ignored
- * instruction, and the end must come after the start — a zero-length slot
+ * instruction, and the end must come after the start: a zero-length slot
  * would pass availability and hold nothing.
  */
 export const followUpSlotSchema = z

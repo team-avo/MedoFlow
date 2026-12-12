@@ -3,7 +3,7 @@
  *
  * No SDK: one form POST is the whole integration, and a dependency that pulls
  * its own HTTP stack is not worth it. The transport is injectable so tests
- * assert on the serialized body — which is where the PHI assertion lives.
+ * assert on the serialized body, which is where the PHI assertion lives.
  */
 import type { MessageChannel, OutboundMessage, Recipient, SendResult } from './types'
 import { smsConfigured } from './config'

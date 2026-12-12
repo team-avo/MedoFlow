@@ -1,8 +1,8 @@
 /**
  * A patient added at the desk with only a phone number gets a non-routable
  * `*@patients.invalid` address. The picker shows an email purely to tell two
- * patients of the same name apart, so a placeholder must never be rendered —
- * staff saw "Rosa Mendel — walkin+1bf16621-...@patients.invalid".
+ * patients of the same name apart, so a placeholder must never be rendered:
+ * staff saw "Rosa Mendel, walkin+1bf16621-...@patients.invalid".
  */
 import { describe, expect, it } from 'vitest'
 import { contactLabel } from '@/lib/patientApi'

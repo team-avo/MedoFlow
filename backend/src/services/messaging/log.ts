@@ -3,7 +3,7 @@
  *
  * Records that a message would have gone out, so a developer machine with no
  * Twilio and no SMTP still exercises the whole path. It logs the subject and
- * the channel only — never the body, which names a person and a time, and
+ * the channel only, never the body, which names a person and a time, and
  * never the recipient.
  */
 import type { MessageChannel, OutboundMessage, Recipient, SendResult } from './types'

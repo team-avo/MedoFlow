@@ -315,7 +315,7 @@ export function NewAppointmentDialog({
                       const contact = contactLabel(p.email)
                       return (
                         <option key={p.id} value={p.id}>
-                          {contact ? `${p.name} — ${contact}` : p.name}
+                          {contact ? `${p.name} · ${contact}` : p.name}
                         </option>
                       )
                     })}

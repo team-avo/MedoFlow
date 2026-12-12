@@ -2,7 +2,7 @@
  * F2: one message, and the channels that can carry it.
  *
  * Deliberately narrow. A message body carries the clinic name, a date and
- * time, and a link — never a service name, a reason for the visit, or any
+ * time, and a link, never a service name, a reason for the visit, or any
  * clinical detail. SMS and WhatsApp are not BAA-covered by default and their
  * contents sit in a phone's notification shade, so the shape of the type is
  * the first line of defence: there is nowhere to put PHI.

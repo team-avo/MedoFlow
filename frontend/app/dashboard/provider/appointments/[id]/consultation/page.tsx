@@ -444,7 +444,7 @@ export default function ConsultationRoomPage() {
 
   if (error && !session) {
     // F3.2: this used to be a red box headed "Error" with the raw string and
-    // one Go Back button — a dead end. Two of the three ways to land here are
+    // one Go Back button, a dead end. Two of the three ways to land here are
     // ordinary, explainable situations, not faults: the appointment is another
     // clinician's, or its consultation day has passed. Both get a plain
     // heading and a way onward to the visit itself.

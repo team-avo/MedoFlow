@@ -35,7 +35,7 @@ export interface ScheduleColumn {
 interface ScheduleGridProps {
   columns: ScheduleColumn[]
   onSelect?: (appointment: CalendarAppointment) => void
-  /** Name the doctor on each block — for the all-doctors view. */
+  /** Name the doctor on each block, for the all-doctors view. */
   showProvider?: boolean
   /** Column header format. The day view has room for more than "Mon 14". */
   headerFormat?: 'short' | 'long'
@@ -78,7 +78,7 @@ export function ScheduleGrid({
             Every cell below is placed EXPLICITLY. The appointment overlay is
             an explicitly-placed item covering column 2.. for all the slot
             rows, and CSS grid reserves an explicitly-placed area whatever the
-            DOM order — so any auto-placed cell was pushed past it, staggering
+            DOM order, so any auto-placed cell was pushed past it, staggering
             the hour rail away from the blocks it labels. */}
         <div
           className="sticky left-0 z-30 border-b border-r border-slate-50 bg-white"
@@ -160,7 +160,7 @@ export function ScheduleGrid({
                   key={item.id}
                   role={interactive ? 'button' : undefined}
                   tabIndex={interactive ? 0 : undefined}
-                  // The block itself shows a bare "4:30" — the column header and the
+                  // The block itself shows a bare "4:30"; the column header and the
                   // hour rail supply the day and the half of the day. A screen reader
                   // has neither, so the label carries the date and the meridiem.
                   aria-label={`${item.patient.name} at ${formatShortDateTime(item.startTime)}`}

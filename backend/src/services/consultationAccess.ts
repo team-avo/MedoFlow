@@ -9,7 +9,7 @@ import { DateTime } from 'luxon'
  * at all, so this rule lives in one place and every one of them asks it.
  *
  * The window closes at the END OF THE VISIT'S OWN CALENDAR DAY, in the
- * clinic's zone — not at the appointment's end time. A consultation that
+ * clinic's zone, not at the appointment's end time. A consultation that
  * overruns its slot is completely normal and must not be cut off mid-call,
  * which is exactly what a tighter rule would do. Yesterday's visit is closed.
  */

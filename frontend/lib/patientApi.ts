@@ -135,7 +135,7 @@ export interface ClinicPatient {
  * A patient added at the desk with only a phone number gets a non-routable
  * placeholder address (`*@patients.invalid`, RFC 2606; see
  * backend/src/services/clinicPatientService.ts). It is machinery, not a way to
- * reach anyone, so it is never shown — the email is only ever displayed to
+ * reach anyone, so it is never shown; the email is only ever displayed to
  * tell two patients of the same name apart, and a placeholder tells you
  * nothing.
  */

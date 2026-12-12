@@ -369,7 +369,7 @@ export const createVideoRoom = asyncHandler(
     if (!session || session.providerId !== providerId) {
       throw apiError('Consultation session not found', 404)
     }
-    // F3.4: without this, a long-past consultation could be reopened — and
+    // F3.4: without this, a long-past consultation could be reopened, and
     // worse, the stale-session branch below resets status to READY, which
     // un-ends it and hands it a fresh recording slot.
     const closed = session.appointment ? consultationClosedReason(session.appointment) : null

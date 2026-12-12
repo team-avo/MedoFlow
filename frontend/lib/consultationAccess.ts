@@ -1,7 +1,7 @@
 import { dateKeyInZone } from '@/lib/timezone'
 
 /**
- * When a visit's consultation room may be opened (F3.4) — the browser-side
+ * When a visit's consultation room may be opened (F3.4): the browser-side
  * mirror of backend `services/consultationAccess.ts`.
  *
  * A visit from 8 December still opened the consultation room on 9 December.
@@ -47,5 +47,5 @@ export function consultationClosedReason(
   if (!CONSULTATION_OPEN_STATUSES.includes(appointment.status)) {
     return 'This appointment must be confirmed or completed to open a consultation room.'
   }
-  return 'This visit has passed. Its consultation room closed at the end of the visit day — book a new appointment to see this patient again.'
+  return 'This visit has passed. Its consultation room closed at the end of the visit day; book a new appointment to see this patient again.'
 }

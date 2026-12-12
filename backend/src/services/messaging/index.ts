@@ -7,7 +7,7 @@
  * developer machine still exercises the path.
  *
  * Message bodies are built by the callers in `templates.ts`, which is the one
- * place allowed to compose them — see the privacy note there.
+ * place allowed to compose them; see the privacy note there.
  */
 import type { ChannelId, MessageChannel, OutboundMessage, Recipient, SendResult } from './types'
 import { configuredChannels } from './config'

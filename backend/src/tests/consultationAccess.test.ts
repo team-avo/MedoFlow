@@ -35,7 +35,7 @@ describe('canOpenConsultation', () => {
     expect(canOpenConsultation(visit(), at('2026-12-14T23:59:59.000Z'))).toBe(true)
   })
 
-  it('refuses the next day — the bug this fixes', () => {
+  it('refuses the next day, the bug this fixes', () => {
     // A visit on the 14th opened fine on the 15th before this rule existed.
     expect(canOpenConsultation(visit(), at('2026-12-15T00:00:01.000Z'))).toBe(false)
     expect(canOpenConsultation(visit(), at('2026-12-15T09:00:00.000Z'))).toBe(false)

@@ -44,7 +44,7 @@ export const MIN_FOLLOW_UP_HOLD_MS = 2 * 60 * 60 * 1000
  * Measured from NOW, not from the visit being followed up. A note is very
  * often written up the next morning, or days later; measuring from the visit
  * put the expiry in the past, and `resolveHoldExpiry` then quite correctly
- * fell back to the three-minute patient default — so the hold was gone before
+ * fell back to the three-minute patient default, so the hold was gone before
  * the doctor ever saw it.
  */
 export const followUpHoldExpiry = (timezone: string, now = new Date()): Date =>
@@ -313,7 +313,7 @@ async function tellPatient(params: {
  *
  * Never inside it: `appointmentService.createAppointment` opens its own
  * `$transaction` and takes advisory locks (`lockBookingScope`), so nesting it
- * would deadlock. Running it afterwards is also the safer order — a booking
+ * would deadlock. Running it afterwards is also the safer order: a booking
  * that fails leaves the note approved and the proposal PENDING with
  * `lastError`, so the doctor can retry. The clinical record is never held
  * hostage to a scheduling failure.

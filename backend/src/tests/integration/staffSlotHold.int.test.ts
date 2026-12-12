@@ -2,7 +2,7 @@
  * F2: the authenticated slot-hold routes.
  *
  * Before this there was only the public hold route, which sits behind the
- * go-live gate and takes clinicId from the body — so a doctor agreeing a
+ * go-live gate and takes clinicId from the body, so a doctor agreeing a
  * follow-up mid-consultation could not hold the slot at all.
  *
  * What matters here: a doctor can hold and release; the hold really does take

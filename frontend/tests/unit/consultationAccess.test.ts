@@ -26,7 +26,7 @@ describe('canOpenConsultation (browser mirror of the server rule)', () => {
     expect(canOpenConsultation(v, at('2026-12-14T21:00:00.000Z'))).toBe(true)
   })
 
-  it('refuses the day after — the bug Khush hit on screen', () => {
+  it('refuses the day after, the bug Khush hit on screen', () => {
     expect(
       canOpenConsultation(visit('2026-12-08T09:00:00.000Z'), at('2026-12-09T09:00:00.000Z'))
     ).toBe(false)
@@ -74,7 +74,7 @@ describe('canOpenConsultation (browser mirror of the server rule)', () => {
     expect(canOpenConsultation(evening, twoHoursLater)).toBe(true)
 
     // In Kolkata (+05:30) the visit is 23:30 on the 14th and "now" is 01:30 on
-    // the 15th — the clinic day has ended, so the room has closed.
+    // the 15th, the clinic day has ended, so the room has closed.
     vi.stubEnv('NEXT_PUBLIC_DISPLAY_TIMEZONE', 'Asia/Kolkata')
     expect(canOpenConsultation(evening, twoHoursLater)).toBe(false)
   })
