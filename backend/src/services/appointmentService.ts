@@ -351,6 +351,12 @@ export const createAppointment = async (
         },
       })
       if (samePatientConflict) {
+        // Front desk and clinicians are told about *the patient*; the patient is
+        // told about themselves. Derived once so the audit row and the refusal
+        // the caller sees can never drift apart.
+        const samePatientConflictMessage = context?.staffBooking
+          ? 'This patient already has another appointment during this time.'
+          : 'You already have another appointment during this time.'
         if (performedById) {
           await tx.auditLog.create({
             data: {
@@ -359,18 +365,13 @@ export const createAppointment = async (
               entityId: serviceId,
               action: 'BOOKING_REJECTED_POLICY',
               fieldChanged: 'reason',
-              newValue:
-                'You already have another appointment during this time.' as Prisma.InputJsonValue,
+              newValue: samePatientConflictMessage as Prisma.InputJsonValue,
               oldValue: Prisma.JsonNull,
               performedById,
             },
           })
         }
-        throw createApiError(
-          'You already have another appointment during this time.',
-          409,
-          'conflict'
-        )
+        throw createApiError(samePatientConflictMessage, 409, 'conflict')
       }
 
       const minNotice = service.minimumNoticeMinutes ?? 0

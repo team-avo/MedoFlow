@@ -30,6 +30,7 @@ export function bookingSourceFor(
   if (role === 'PATIENT') return BookingSource.PATIENT_PORTAL
   if (requested === 'WALK_IN') return BookingSource.WALK_IN
   if (requested === 'PHONE') return BookingSource.PHONE
+  if (role === 'PROVIDER') return BookingSource.PROVIDER
   return BookingSource.FRONT_DESK
 }
 
@@ -303,6 +304,9 @@ export const createHold = asyncHandler(
       endTime: new Date(body.endTime),
       ...(body.patientId ? { patientId: body.patientId } : {}),
       performedById: req.user!.id,
+      // Derived from the session role, never read from the body: a patient token
+      // must not be able to file its hold as a front-desk or provider booking.
+      bookingSource: bookingSourceFor(req.user!.role),
       ...(body.holdUntil ? { expiresAt: new Date(body.holdUntil) } : {}),
     })
     successResponse(res, 201, 'Slot hold created', { hold })
