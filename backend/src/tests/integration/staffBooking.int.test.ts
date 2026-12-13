@@ -345,4 +345,31 @@ describe('who the double-booking refusal is addressed to', () => {
     // reaches the table. Pre-existing, at all three refusal sites, and worth its
     // own fix rather than a silent expectation here.
   })
+
+  it('names the clinician when it is the doctor who is double-booked', async () => {
+    const when = slot(9, 13)
+    const first = await book(owner, booking(fx.users.patient.id, when))
+    expect(first.status, JSON.stringify(first.body)).toBe(201)
+
+    // A DIFFERENT patient, so this is the provider conflict and not the
+    // same-patient one checked above: the two refusals are separate branches.
+    const second = await api(server.url, '/patients', {
+      token: owner,
+      body: {
+        name: 'Second Patient',
+        email: `second.${crypto.randomBytes(3).toString('hex')}@example.test`,
+      },
+    })
+    expect(second.status, JSON.stringify(second.body)).toBe(201)
+
+    const clash = await book(owner, booking(second.body.data.patient.id, when))
+    expect(clash.status, JSON.stringify(clash.body)).toBe(409)
+    expect(clash.body.code).toBe('conflict')
+    // Was "Provider has a conflicting appointment in this time slot": the word
+    // "Provider" is how the schema talks, not how a front desk does, and it
+    // left them to look up who was busy.
+    expect(clash.body.message).toContain('already has another appointment at this time.')
+    expect(clash.body.message).toContain('Dr. Provider')
+    expect(clash.body.message).not.toContain('time slot')
+  })
 })

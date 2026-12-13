@@ -512,8 +512,13 @@ export const createAppointment = async (
         },
       })
       if (doubleBookConflict) {
+        // Named, and in the same voice as the same-patient refusal above. The
+        // clinician is the one the caller just chose, so naming them leaks
+        // nothing and saves the front desk a second lookup to find out who is
+        // busy. Keeps "another appointment" so scheduling.int.test.ts's regex
+        // still matches whichever of the two conflicts a race resolves to.
         throw createApiError(
-          'Provider has a conflicting appointment in this time slot',
+          `Dr. ${provider.lastName} already has another appointment at this time.`,
           409,
           'conflict'
         )
