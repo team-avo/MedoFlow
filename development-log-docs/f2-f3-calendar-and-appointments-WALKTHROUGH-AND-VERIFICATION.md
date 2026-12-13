@@ -1028,3 +1028,39 @@ neighbours under a deliberately foreign zone as a belt.
   answer.
 - `ProviderDashboard` renders "Start Scribe" with no gate at all. Harmless today,
   because its window starts today.
+
+### 12.6 A second round, from driving the running stack again
+
+Six more, all found by using the app rather than by a test. None of them were
+visible to the suites, for the same reason as 12.4: four are screens that
+disagree with themselves, and a passing assertion cannot see a contradiction
+between two labels it does not read together.
+
+| What was wrong                                                                                           | Cause                                                                                                                                                                                   | Fix                                                                                                                           |
+| -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| The doctor's dashboard filed a 19:00Z visit under **"Tomorrow"** while the row carried a **"NOW"** badge | `isSameDay` compared `getFullYear/getMonth/getDate`: the **browser's** day. The fetch window was browser-local too                                                                      | Group and fetch on a display-zone date key, derived from the ticking clock so the heading rolls over at the clinic's midnight |
+| "Today's Volume" read 0 against three booked visits                                                      | It counted only visits still **to come**, in the browser's day                                                                                                                          | Count every active visit in the clinic's today, which is what "Scheduled consultations" says                                  |
+| Typing in the patient search changed nothing on screen                                                   | The filter was right; every result lived inside a closed `<select>`                                                                                                                     | Show the match count, say when nothing matched, and select a sole match (never overriding a choice already made)              |
+| An integration suite began failing outside 9-5                                                           | This branch's own working-hours rule, against onboarding's default Mon-Fri 09:00-17:00, on a walk-in booked at `now + 2 min`                                                            | Open that owner-doctor's hours first, as a real owner would; the booking stays on the plain path with no override flag        |
+| "No email or SMS **on file for this patient**" for a patient who had an address                          | `notify()` falls through to the log channel for **either** an unconfigured channel or an unreachable recipient; the string named only the second, and contradicted the comment above it | Name both causes                                                                                                              |
+| The room read "Awaiting consent" beside a finished SOAP note                                             | Both labels keyed on `consentStatus` alone, and the demo conversation never grants consent                                                                                              | Let the note's own state outrank consent; consent still shows while nothing has been captured                                 |
+
+Two judgments worth stating, because both had a tempting shortcut:
+
+**The demo does not forge consent.** It would have fixed the contradiction in
+one line to have `POST /ai-scribe/session/:id/simulate` write
+`consentStatus: GRANTED`. Consent is a record of something a patient actually
+did; a demo must not manufacture one. The labels moved instead.
+
+**The failing test was not silenced with the override flag.** Passing
+`allowOutsideHours: true` would have made it green while quietly retiring what
+the step proves, which is that an ordinary staff booking of a walk-in succeeds.
+Opening the clinician's hours keeps the assertion intact. A scan of the other
+suites found this one alone: it is the only one that builds its clinic through
+the real owner flow, and every other suite uses `createClinicFixture`, which
+opens 00:00-23:59 on all seven weekdays.
+
+`tests/unit/providerDashboardDays.test.ts` pins the day-heading contract with
+the display zone stubbed, so it holds whatever zone the runner is in, and
+states the defect as the two dates that disagreed: 19:00Z on the 14th is still
+the 14th in New York and already the 15th in Kolkata.
