@@ -33,7 +33,8 @@ import { StatusBadge } from '@/components/common/StatusBadge'
 import { RecurringSeriesDialog } from '@/components/appointments/RecurringSeriesDialog'
 import { NewAppointmentDialog } from '@/components/appointments/NewAppointmentDialog'
 import { canBookAppointments } from '@/lib/staffBookingApi'
-import { canStartScribe, scribeHref } from '@/components/dashboard/TodayAppointmentsCard'
+import { scribeHref } from '@/components/dashboard/TodayAppointmentsCard'
+import { canStartScribe, scribeBlockedReason } from '@/lib/consultationAccess'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { CancelSeriesDialog } from '@/components/appointments/CancelSeriesDialog'
 import {
@@ -279,52 +280,77 @@ export default function AppointmentsPage() {
                   key: 'actions',
                   header: '',
                   className: 'text-right',
-                  render: (apt) => (
-                    <div className="flex justify-end gap-1 pr-4">
-                      {/* CTO-30: straight into the scribe for the clinician's own visits. */}
-                      {!isPatient && canStartScribe(apt as ProviderAppointment, myProviderId) && (
-                        <AppButton
-                          size="sm"
-                          className="rounded-full bg-brand font-bold text-brand-foreground hover:bg-brand-strong"
-                          asChild
-                        >
-                          <Link href={scribeHref(apt.id, 'appointments_list')}>
-                            <Mic className="mr-1 h-3.5 w-3.5" />
-                            Start scribe
-                          </Link>
-                        </AppButton>
-                      )}
-                      {canManageSeries &&
-                        apt.recurringSeriesId &&
-                        apt.status !== 'CANCELLED' &&
-                        apt.status !== 'RESCHEDULED' && (
+                  render: (apt) => {
+                    const scribeable = apt as ProviderAppointment
+                    // This list spans any date range the user picks, so unlike the
+                    // Command Center card it really can show a visit from last
+                    // month. The affordance stays and is disabled with the reason,
+                    // rather than vanishing -- same idiom as the visit page's
+                    // "Consultation closed" hero button.
+                    const canScribe = !isPatient && canStartScribe(scribeable, myProviderId)
+                    const scribeBlocked = isPatient
+                      ? null
+                      : scribeBlockedReason(scribeable, myProviderId)
+                    return (
+                      <div className="flex justify-end gap-1 pr-4">
+                        {/* CTO-30: straight into the scribe for the clinician's own visits. */}
+                        {canScribe && (
                           <AppButton
-                            variant="ghost"
                             size="sm"
-                            className="rounded-full font-bold text-destructive"
-                            onClick={() => setCancelSeriesId(apt.recurringSeriesId ?? null)}
+                            className="rounded-full bg-brand font-bold text-brand-foreground hover:bg-brand-strong"
+                            asChild
                           >
-                            Cancel series
+                            <Link href={scribeHref(apt.id, 'appointments_list')}>
+                              <Mic className="mr-1 h-3.5 w-3.5" />
+                              Start scribe
+                            </Link>
                           </AppButton>
                         )}
-                      <AppButton
-                        variant="ghost"
-                        size="sm"
-                        className="rounded-full font-bold text-primary-600"
-                        asChild
-                      >
-                        <Link
-                          href={
-                            isPatient
-                              ? `/account/appointments/${apt.id}`
-                              : `/dashboard/provider/appointments/${apt.id}`
-                          }
+                        {!canScribe && scribeBlocked && (
+                          // A plain disabled button, deliberately NOT asChild+Link:
+                          // a disabled anchor is still clickable.
+                          <AppButton
+                            size="sm"
+                            disabled
+                            title={scribeBlocked}
+                            className="rounded-full font-bold"
+                          >
+                            <Mic className="mr-1 h-3.5 w-3.5" />
+                            Start scribe
+                          </AppButton>
+                        )}
+                        {canManageSeries &&
+                          apt.recurringSeriesId &&
+                          apt.status !== 'CANCELLED' &&
+                          apt.status !== 'RESCHEDULED' && (
+                            <AppButton
+                              variant="ghost"
+                              size="sm"
+                              className="rounded-full font-bold text-destructive"
+                              onClick={() => setCancelSeriesId(apt.recurringSeriesId ?? null)}
+                            >
+                              Cancel series
+                            </AppButton>
+                          )}
+                        <AppButton
+                          variant="ghost"
+                          size="sm"
+                          className="rounded-full font-bold text-primary-600"
+                          asChild
                         >
-                          View Details <ArrowRight className="ml-2 h-4 w-4" />
-                        </Link>
-                      </AppButton>
-                    </div>
-                  ),
+                          <Link
+                            href={
+                              isPatient
+                                ? `/account/appointments/${apt.id}`
+                                : `/dashboard/provider/appointments/${apt.id}`
+                            }
+                          >
+                            View Details <ArrowRight className="ml-2 h-4 w-4" />
+                          </Link>
+                        </AppButton>
+                      </div>
+                    )
+                  },
                 },
               ]}
               data={appointments.sort(

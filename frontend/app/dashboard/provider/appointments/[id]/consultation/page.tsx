@@ -42,6 +42,8 @@ import {
   ShieldX,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+// The room header must agree with the calendar: both read the clinic's zone.
+import { formatDateTime } from '@/lib/timezone'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -444,20 +446,31 @@ export default function ConsultationRoomPage() {
 
   if (error && !session) {
     // F3.2: this used to be a red box headed "Error" with the raw string and
-    // one Go Back button, a dead end. Two of the three ways to land here are
+    // one Go Back button, a dead end. Three of the four ways to land here are
     // ordinary, explainable situations, not faults: the appointment is another
-    // clinician's, or its consultation day has passed. Both get a plain
-    // heading and a way onward to the visit itself.
+    // clinician's, its consultation day has passed, or the signed-in account is
+    // not a clinician at all. Each gets a plain heading and a way onward to the
+    // visit itself.
+    //
+    // Matched on the explicit code only. Deliberately NOT on status 404 or on
+    // the message text: appointmentController throws a code-less 404 reading
+    // "Provider profile not found" for an unrelated situation, and sniffing
+    // messages is how this block ends up with four overlapping conditions.
     const isAnotherClinician = error.code === 'forbidden'
     const isClosedWindow = error.code === 'consultation_window_closed'
-    const expected = isAnotherClinician || isClosedWindow
+    // An owner or platform admin with no Provider row of their own. They get
+    // here because authorize lets SUPER_ADMIN past any role check.
+    const isNoProviderProfile = error.code === 'no_provider_profile'
+    const expected = isAnotherClinician || isClosedWindow || isNoProviderProfile
     const heading = isAnotherClinician
       ? error.providerName
         ? `This appointment is ${error.providerName}'s`
         : 'This appointment is another clinician’s'
       : isClosedWindow
         ? 'This consultation has closed'
-        : 'Error'
+        : isNoProviderProfile
+          ? 'This account does not treat patients'
+          : 'Error'
 
     return (
       <PageContainer>
@@ -569,7 +582,7 @@ export default function ConsultationRoomPage() {
               <p className="max-w-xl text-sm leading-relaxed text-white/70 sm:text-base">
                 {session.patient?.name ?? 'Patient'}
                 {session.appointment?.startTime
-                  ? ` · ${new Date(session.appointment.startTime).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}`
+                  ? ` · ${formatDateTime(session.appointment.startTime)}`
                   : ''}
               </p>
             </div>
@@ -974,10 +987,7 @@ export default function ConsultationRoomPage() {
                     Scheduled
                   </label>
                   <p className="mt-0.5 text-sm text-slate-800">
-                    {new Date(session.appointment.startTime).toLocaleString('en-US', {
-                      dateStyle: 'medium',
-                      timeStyle: 'short',
-                    })}
+                    {formatDateTime(session.appointment.startTime)}
                   </p>
                 </div>
               )}

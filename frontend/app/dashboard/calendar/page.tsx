@@ -13,16 +13,12 @@ import {
 import { getStaffProviders, canBookAppointments } from '@/lib/staffBookingApi'
 import {
   getWeekRange,
-  getNextWeek,
-  getPrevWeek,
   getDayRange,
-  getNextDay,
-  getPrevDay,
   formatWeekLabel,
   formatDayLabel,
-  getWeekDates,
-  getDayColumn,
+  getWeekDateKeys,
 } from '@/lib/calendarUtils'
+import { addDaysToDateKey, dateKeyInZone } from '@/lib/timezone'
 import { Card, CardContent, CardHeader } from '@/components/ui/Card'
 import { PageContainer } from '@/components/layout'
 import { AppButton } from '@/components/ui-system'
@@ -62,11 +58,12 @@ export default function CalendarPage() {
   const { user } = useAuth()
 
   const [view, setView] = useState<ViewMode>('week')
-  const [anchor, setAnchor] = useState(() => {
-    const d = new Date()
-    d.setHours(0, 0, 0, 0)
-    return d
-  })
+  // The anchor is a calendar date in the CLINIC's display zone, not an instant.
+  // It used to be the browser's local midnight, which is what put visits in the
+  // wrong column for any viewer outside the clinic's zone: the fetch window was
+  // built from the browser's day while blocks were placed by their clock time in
+  // the display zone.
+  const [anchorKey, setAnchorKey] = useState(() => dateKeyInZone())
   const [selected, setSelected] = useState<CalendarAppointment | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [locationFilter, setLocationFilter] = useState<string>('all')
@@ -78,9 +75,11 @@ export default function CalendarPage() {
   const seesEveryDoctor = canBookAppointments(user)
   const mayOpen = isClinician || seesEveryDoctor
 
+  const weekKeys = useMemo(() => getWeekDateKeys(anchorKey), [anchorKey])
+
   const { start, end } = useMemo(
-    () => (view === 'week' ? getWeekRange(anchor) : getDayRange(anchor)),
-    [view, anchor]
+    () => (view === 'week' ? getWeekRange(anchorKey) : getDayRange(anchorKey)),
+    [view, anchorKey]
   )
 
   // Doctors for the selector; only fetched for the roles that may filter.
@@ -97,7 +96,9 @@ export default function CalendarPage() {
     isError,
     error,
   } = useQuery({
-    queryKey: ['calendar', start.toISOString(), end.toISOString(), providerFilter],
+    // Keyed on the day rather than the two instants: it changes exactly when the
+    // window does, and it is legible in devtools.
+    queryKey: ['calendar', view, anchorKey, providerFilter],
     queryFn: () =>
       getCalendarAppointments({
         start,
@@ -127,29 +128,30 @@ export default function CalendarPage() {
 
   const columns = useMemo<ScheduleColumn[]>(() => {
     if (view === 'day') {
-      // The fetch window IS the day, so everything returned belongs to it.
-      return [{ key: format(anchor, 'yyyy-MM-dd'), date: anchor, appointments: visible }]
+      // The window is half-open on the server (startTime < end AND endTime >
+      // start), so it also returns a visit that began on the previous clinic day
+      // and ran past midnight. Such a visit belongs to that previous day, not to
+      // this column, so it is dropped rather than clamped to the top row.
+      return [
+        {
+          key: anchorKey,
+          appointments: visible.filter((a) => dateKeyInZone(a.startTime) === anchorKey),
+        },
+      ]
     }
-    const days = getWeekDates(start)
-    const buckets = new Map<number, CalendarAppointment[]>(days.map((_, i) => [i, []]))
+    const buckets = new Map<string, CalendarAppointment[]>(weekKeys.map((k) => [k, []]))
     visible.forEach((apt) => {
-      // Mon = 0 … Sun = 6, by the appointment's weekday in the display zone.
-      buckets.get(getDayColumn(new Date(apt.startTime)))?.push(apt)
+      // Bucketed by the visit's calendar date in the display zone, so a column
+      // and the blocks inside it can never be computed from different clocks.
+      buckets.get(dateKeyInZone(apt.startTime))?.push(apt)
     })
-    return days.map((date, i) => ({
-      key: format(date, 'yyyy-MM-dd'),
-      date,
-      appointments: buckets.get(i) ?? [],
-    }))
-  }, [view, anchor, start, visible])
+    return weekKeys.map((key) => ({ key, appointments: buckets.get(key) ?? [] }))
+  }, [view, anchorKey, weekKeys, visible])
 
-  const goPrev = () => setAnchor(view === 'week' ? getPrevWeek(anchor) : getPrevDay(anchor))
-  const goNext = () => setAnchor(view === 'week' ? getNextWeek(anchor) : getNextDay(anchor))
-  const goToday = () => {
-    const d = new Date()
-    d.setHours(0, 0, 0, 0)
-    setAnchor(d)
-  }
+  const step = view === 'week' ? 7 : 1
+  const goPrev = () => setAnchorKey((k) => addDaysToDateKey(k, -step))
+  const goNext = () => setAnchorKey((k) => addDaysToDateKey(k, step))
+  const goToday = () => setAnchorKey(dateKeyInZone())
 
   useEffect(() => {
     if (user && !mayOpen) router.replace('/dashboard')
@@ -230,7 +232,9 @@ export default function CalendarPage() {
                   <ChevronLeft className="h-4 w-4" />
                 </AppButton>
                 <div className="min-w-[160px] px-4 text-center text-xs font-black uppercase tracking-widest text-slate-500">
-                  {view === 'week' ? formatWeekLabel(start, end) : formatDayLabel(anchor)}
+                  {view === 'week'
+                    ? formatWeekLabel(weekKeys[0]!, weekKeys[6]!)
+                    : formatDayLabel(anchorKey)}
                 </div>
                 <AppButton
                   variant="ghost"

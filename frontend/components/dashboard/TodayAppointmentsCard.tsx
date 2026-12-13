@@ -4,40 +4,33 @@ import * as React from 'react'
 import Link from 'next/link'
 import { useQuery } from '@tanstack/react-query'
 import { CalendarCheck, Mic } from 'lucide-react'
-import { getClinicAppointments, type ProviderAppointment } from '@/lib/patientApi'
+import { getClinicAppointments } from '@/lib/patientApi'
 import { useAuth } from '@/contexts/AuthContext'
+import { canStartScribe } from '@/lib/consultationAccess'
+import { providerLabel } from '@/lib/providerLabel'
+import { addDaysToDateKey, dateKeyInZone, formatTime, startOfDayInZone } from '@/lib/timezone'
 import { AppCard, AppCardContent, AppCardHeader, AppCardTitle } from '@/components/ui-system'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { cn } from '@/lib/utils'
 
 const ACTIVE = new Set(['CONFIRMED', 'PENDING_PAYMENT', 'PENDING_PROVIDER_APPROVAL'])
 
-function startOfToday() {
-  const d = new Date()
-  d.setHours(0, 0, 0, 0)
-  return d
-}
-
-function endOfToday() {
-  const d = new Date()
-  d.setHours(23, 59, 59, 999)
-  return d
-}
-
-const formatTime = (iso: string) =>
-  new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-
 /**
- * True when the signed-in user can scribe this visit: it is their own
- * appointment (the owner-doctor's Provider, CTO-14) and it hasn't finished.
+ * Today, in the CLINIC's zone rather than the browser's.
+ *
+ * A card headed "Today's appointments" that fetched the viewer's today while
+ * every other screen showed the clinic's day was the calendar's wrong-column bug
+ * wearing a different hat.
+ *
+ * NOTE the end is inclusive-minus-a-millisecond, not the next midnight: unlike
+ * the calendar endpoint, the clinic list endpoint filters `startTime` with
+ * gte/lte rather than a half-open range, so a plain next-midnight would also
+ * pull in a visit starting exactly at tomorrow 00:00.
  */
-export function canStartScribe(
-  appointment: Pick<ProviderAppointment, 'status' | 'provider'>,
-  providerId: string | null | undefined
-): boolean {
-  return (
-    !!providerId && appointment.provider?.id === providerId && appointment.status === 'CONFIRMED'
-  )
+function todayWindow(todayKey: string) {
+  const start = startOfDayInZone(todayKey)
+  const end = new Date(startOfDayInZone(addDaysToDateKey(todayKey, 1)).getTime() - 1)
+  return { start, end }
 }
 
 /** Where a scribe was started from; counted in usage analytics (CTO-39). */
@@ -54,9 +47,14 @@ export const scribeHref = (appointmentId: string, from: ScribeOrigin = 'command_
 export function TodayAppointmentsCard({ className }: { className?: string }) {
   const { user } = useAuth()
   const providerId = user?.provider?.isActive ? user.provider.id : null
+  const todayKey = dateKeyInZone()
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['appointments', 'today', 'clinic'],
-    queryFn: () => getClinicAppointments(startOfToday(), endOfToday()),
+    // todayKey in the key so the card re-fetches when the clinic day rolls over.
+    queryKey: ['appointments', 'today', 'clinic', todayKey],
+    queryFn: () => {
+      const { start, end } = todayWindow(todayKey)
+      return getClinicAppointments(start, end)
+    },
     enabled: !!user?.clinicId,
     refetchInterval: 60_000,
   })
@@ -107,11 +105,11 @@ export function TodayAppointmentsCard({ className }: { className?: string }) {
                   {/* F3.1: the clinician is always named, in the same words
                       the rest of the product uses, and is not reduced to grey
                       subtext that disappears when there is no provider. */}
-                  <p className="truncate text-xs text-slate-500">
-                    {a.service?.name}
-                    {' · '}
-                    <span className="font-semibold text-slate-600">
-                      {a.provider ? `Dr. ${a.provider.lastName}` : 'Unassigned'}
+                  <p className="truncate text-xs text-slate-500">{a.service?.name}</p>
+                  <p className="truncate text-xs">
+                    <span className="text-slate-400">Clinician</span>{' '}
+                    <span className="font-semibold text-slate-700">
+                      {providerLabel(a.provider)}
                     </span>
                   </p>
                 </div>

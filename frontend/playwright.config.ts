@@ -56,6 +56,17 @@ export default defineConfig({
         env: {
           NEXT_PUBLIC_API_URL: E2E_API_URL,
           NEXT_PUBLIC_APP_URL: `http://127.0.0.1:${PORT}`,
+          // The clinic's display zone is inlined at build time, so without this
+          // it came from whatever .env.local the developer happened to have (or,
+          // in CI where there is none, the runner's system zone). It was UTC on
+          // both by accident, which is exactly why no test could catch visits
+          // being drawn in the browser's zone instead of the clinic's.
+          //
+          // Pinned to UTC on purpose: the specs build their fixtures with
+          // setUTCHours, so a non-UTC build would push them outside the grid's
+          // 06:00-21:00 window. calendar-timezone.spec.ts creates the mismatch
+          // from the browser side instead, with timezoneId.
+          NEXT_PUBLIC_DISPLAY_TIMEZONE: process.env.E2E_DISPLAY_TIMEZONE ?? 'UTC',
           NEXT_TELEMETRY_DISABLED: '1',
         },
       },

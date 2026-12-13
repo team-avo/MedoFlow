@@ -12,6 +12,7 @@ import { CancelSeriesDialog } from '@/components/appointments/CancelSeriesDialog
 import { RescheduleDialog, type ReschedulableAppointment } from './RescheduleDialog'
 import { useAppToast } from '@/hooks/useAppToast'
 import { formatDate, formatTime } from '@/lib/timezone'
+import { providerLabel } from '@/lib/providerLabel'
 
 /**
  * What the sheet needs, satisfied by both the appointment lists
@@ -27,6 +28,12 @@ export interface SheetAppointment extends ReschedulableAppointment {
   recurringSeriesId?: string | null
   service: { id: string; name: string }
   patient: { id: string; name: string; email?: string }
+  /**
+   * Optional so both callers still satisfy the type unchanged: the calendar
+   * payload carries `provider`, the provider list leaves it off, and the detail
+   * fetch below supplies it either way.
+   */
+  provider?: { id: string; firstName: string; lastName: string } | null
 }
 
 interface AppointmentSheetProps {
@@ -100,6 +107,13 @@ export function AppointmentSheet({
             <div>
               <p className="text-sm font-medium text-muted-foreground">Service</p>
               <p className="mt-1">{appointment.service.name}</p>
+            </div>
+            <div>
+              {/* F3.1: the sheet named the patient, the service, the time and the
+                  status, but never the clinician -- so clicking a block to find
+                  out whose visit it was answered every question except that one. */}
+              <p className="text-sm font-medium text-muted-foreground">Clinician</p>
+              <p className="mt-1">{providerLabel(appointment.provider ?? detail?.provider)}</p>
             </div>
             <div>
               <p className="text-sm font-medium text-muted-foreground">Date & Time</p>

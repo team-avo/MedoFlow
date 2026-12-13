@@ -15,33 +15,41 @@
  */
 import React from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { format } from 'date-fns'
 import { CalendarDays, ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react'
 import Link from 'next/link'
 import { getCalendarAppointments } from '@/lib/calendarApi'
-import { getDayRange, getNextDay, getPrevDay, formatDayLabel } from '@/lib/calendarUtils'
+import { getDayRange, formatDayLabel } from '@/lib/calendarUtils'
+import { addDaysToDateKey, dateKeyInZone } from '@/lib/timezone'
 import { ScheduleGrid } from './ScheduleGrid'
 import { AppCard, AppCardContent } from '@/components/ui-system'
 
 interface Props {
   /** Open on this date (the proposed follow-up, say). Defaults to today. */
-  initialDate?: Date
+  initialDate?: Date | string
 }
 
 export function DayPeekCard({ initialDate }: Props) {
   const [open, setOpen] = React.useState(false)
-  const [date, setDate] = React.useState(() => initialDate ?? new Date())
+  // A calendar date in the clinic's display zone, like the full calendar page.
+  const [dayKey, setDayKey] = React.useState(() => dateKeyInZone(initialDate ?? new Date()))
 
-  const range = React.useMemo(() => getDayRange(date), [date])
+  const range = React.useMemo(() => getDayRange(dayKey), [dayKey])
   const { data: appointments = [], isLoading } = useQuery({
-    queryKey: ['calendar', 'peek', range.start.toISOString()],
+    queryKey: ['calendar', 'peek', dayKey],
     queryFn: () => getCalendarAppointments({ start: range.start, end: range.end }),
     enabled: open,
   })
 
   const columns = React.useMemo(
-    () => [{ key: format(date, 'yyyy-MM-dd'), date, appointments }],
-    [date, appointments]
+    () => [
+      {
+        key: dayKey,
+        // The half-open window also returns a visit that ran past midnight from
+        // the previous clinic day; it belongs to that day, not this one.
+        appointments: appointments.filter((a) => dateKeyInZone(a.startTime) === dayKey),
+      },
+    ],
+    [dayKey, appointments]
   )
 
   return (
@@ -72,16 +80,16 @@ export function DayPeekCard({ initialDate }: Props) {
               <button
                 type="button"
                 aria-label="Previous day"
-                onClick={() => setDate((d) => getPrevDay(d))}
+                onClick={() => setDayKey((k) => addDaysToDateKey(k, -1))}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 hover:bg-slate-50"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
-              <span className="text-xs font-semibold text-slate-700">{formatDayLabel(date)}</span>
+              <span className="text-xs font-semibold text-slate-700">{formatDayLabel(dayKey)}</span>
               <button
                 type="button"
                 aria-label="Next day"
-                onClick={() => setDate((d) => getNextDay(d))}
+                onClick={() => setDayKey((k) => addDaysToDateKey(k, 1))}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 hover:bg-slate-50"
               >
                 <ChevronRight className="h-4 w-4" />
