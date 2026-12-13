@@ -84,6 +84,19 @@ test('createSlotHold reads availability and writes its audit row on the transact
 
     const tx = {
       $executeRaw: async () => 0,
+      // The booking path now checks the clinician's weekly hours directly
+      // (availabilityService.findProviderHoursConflict), so the transaction
+      // reads this delegate as well. Open every weekday, as below.
+      providerAvailability: {
+        findMany: async () => {
+          return [0, 1, 2, 3, 4, 5, 6, 7].map((weekday) => ({
+            weekday,
+            locationId: null,
+            startTime: '09:00',
+            endTime: '17:00',
+          }))
+        },
+      },
       service: {
         findUnique: async () => {
           txCalls.push('service.findUnique')
@@ -192,6 +205,19 @@ test('createAppointment calls Stripe only after the booking transaction commits'
   try {
     const tx = {
       $executeRaw: async () => 0,
+      // The booking path now checks the clinician's weekly hours directly
+      // (availabilityService.findProviderHoursConflict), so the transaction
+      // reads this delegate as well. Open every weekday, as below.
+      providerAvailability: {
+        findMany: async () => {
+          return [0, 1, 2, 3, 4, 5, 6, 7].map((weekday) => ({
+            weekday,
+            locationId: null,
+            startTime: '09:00',
+            endTime: '17:00',
+          }))
+        },
+      },
       slotHold: { findFirst: async () => null, update: async () => null },
       service: {
         findFirst: async () => ({
@@ -288,6 +314,19 @@ test('a Stripe failure after commit still returns the booked appointment (PENDIN
   try {
     const tx = {
       $executeRaw: async () => 0,
+      // The booking path now checks the clinician's weekly hours directly
+      // (availabilityService.findProviderHoursConflict), so the transaction
+      // reads this delegate as well. Open every weekday, as below.
+      providerAvailability: {
+        findMany: async () => {
+          return [0, 1, 2, 3, 4, 5, 6, 7].map((weekday) => ({
+            weekday,
+            locationId: null,
+            startTime: '09:00',
+            endTime: '17:00',
+          }))
+        },
+      },
       service: {
         findFirst: async () => ({
           id: 'service-1',

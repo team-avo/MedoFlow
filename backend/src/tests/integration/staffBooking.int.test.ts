@@ -317,3 +317,32 @@ describe('GET /appointments/availability (staff slots)', () => {
     ).toBe(403)
   })
 })
+
+describe('who the double-booking refusal is addressed to', () => {
+  it('tells staff about the patient, and the patient about themselves', async () => {
+    const when = slot(9, 11)
+    const first = await book(owner, booking(fx.users.patient.id, when))
+    expect(first.status, JSON.stringify(first.body)).toBe(201)
+
+    // Staff were shown the patient's own wording: "You already have another
+    // appointment during this time", which reads as though the receptionist
+    // were double-booked.
+    const staffAttempt = await book(owner, booking(fx.users.patient.id, when))
+    expect(staffAttempt.status, JSON.stringify(staffAttempt.body)).toBe(409)
+    expect(staffAttempt.body.code).toBe('conflict')
+    expect(staffAttempt.body.message).toMatch(/^This patient already has another appointment/)
+
+    const patientToken = (await login(server.url, fx.users.patient.email)).accessToken
+    const selfAttempt = await api(server.url, '/appointments', {
+      token: patientToken,
+      body: booking(fx.users.patient.id, when),
+    })
+    expect(selfAttempt.status, JSON.stringify(selfAttempt.body)).toBe(409)
+    expect(selfAttempt.body.message).toMatch(/^You already have another appointment/)
+
+    // NOT asserted: a BOOKING_REJECTED_POLICY audit row. The service writes one
+    // through the transaction and then throws, so it rolls back and never
+    // reaches the table. Pre-existing, at all three refusal sites, and worth its
+    // own fix rather than a silent expectation here.
+  })
+})

@@ -16,6 +16,8 @@ type CreateAppointmentBody = Omit<appointmentService.CreateAppointmentData, 'pat
   patientPackageId?: string
   bookingSource?: 'WALK_IN' | 'PHONE'
   collectAtDesk?: boolean
+  allowPastStart?: boolean
+  allowOutsideHours?: boolean
 }
 
 /**
@@ -100,6 +102,8 @@ export const create = asyncHandler(
       patientPackageId,
       bookingSource: requestedSource,
       collectAtDesk,
+      allowPastStart,
+      allowOutsideHours,
       ...rest
     } = body as CreateAppointmentBody
     const resolvedPatientId = resolveBookingPatientId(req, patientId)
@@ -117,6 +121,10 @@ export const create = asyncHandler(
         bookingSource: bookingSourceFor(req.user!.role, requestedSource),
         staffBooking,
         collectAtDesk: staffBooking && collectAtDesk === true,
+        // Both overrides are gated on the role here, so a patient token asking
+        // for them is simply ignored rather than refused.
+        allowPastStart: staffBooking && allowPastStart === true,
+        allowOutsideHours: staffBooking && allowOutsideHours === true,
       }
     )
     successResponse(res, 201, 'Appointment created', result)

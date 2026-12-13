@@ -65,6 +65,13 @@ describe('POST /appointments/slots/hold', () => {
     expect(res.status, JSON.stringify(res.body)).toBe(201)
     expect(res.body.data.hold.id).toBeTruthy()
 
+    // Every authenticated hold used to be filed as PUBLIC, because the insert
+    // omitted the column and took the schema default.
+    const row = await adminDb.slotHold.findUniqueOrThrow({
+      where: { id: res.body.data.hold.id },
+    })
+    expect(row.bookingSource).toBe('PROVIDER')
+
     expect(await availableAt(docToken, when.startTime)).toBe(false)
   })
 
@@ -139,6 +146,10 @@ describe('POST /appointments/slots/hold', () => {
       ...when,
     })
     expect(fd.status, JSON.stringify(fd.body)).toBe(201)
+    const fdRow = await adminDb.slotHold.findUniqueOrThrow({
+      where: { id: fd.body.data.hold.id },
+    })
+    expect(fdRow.bookingSource).toBe('FRONT_DESK')
 
     const pt = await hold(patientToken, {
       providerId: fx.providerId,

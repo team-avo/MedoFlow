@@ -9,6 +9,7 @@ import {
   buildCandidateSlots,
   DEFAULT_SLOT_STEP_MINUTES,
   getDateWindow,
+  isSlotWithinSchedules,
   MIN_APPOINTMENT_DURATION_MINUTES,
 } from './schedulingCore'
 
@@ -189,6 +190,66 @@ function resolveProviderDay(
         availability.locationId == null)
   )
   return { timezone, locationId, start, end, schedules }
+}
+
+/**
+ * Does the requested window fall inside a shift this clinician actually works?
+ *
+ * The booking path had NO availability check at all: the only one lived inside
+ * createSlotHold, so a staff booking made without a hold went straight through,
+ * which is how a Sunday slot was accepted for a clinician who works Monday to
+ * Friday. `resolveProviderDay` quietly returns an empty schedule list for a day
+ * with no availability row, and `getAvailableSlots` then returns no slots at
+ * all, so nothing downstream noticed.
+ *
+ * Deliberately NOT implemented with getAvailableSlots + buildSlotFingerprint,
+ * the way createSlotHold re-validates: buildCandidateSlots walks a 30-minute
+ * grid, so a walk-in booked at "now + 5 minutes" and every visit starting at
+ * quarter past would be refused for landing between candidates. This asks the
+ * one question that was missing, which is engulfment by a shift.
+ *
+ * The weekday and location filter mirrors resolveProviderDay by hand rather
+ * than calling it: createAppointment has already resolved the location and the
+ * timezone it stamps on the row, while resolveProviderDay derives its own from
+ * the provider's assignment list, and the two can disagree when no location was
+ * requested.
+ *
+ * Weekly shifts only. ProviderUnavailability (holidays, blocked days) is still
+ * unchecked here; see the branch notes.
+ */
+export const findProviderHoursConflict = async (
+  params: {
+    providerId: string
+    locationId: string
+    timezone: string
+    startTime: Date
+    endTime: Date
+  },
+  db: Pick<SlotsDb, 'provider'> | Pick<TxClient, 'providerAvailability'> = prisma
+): Promise<'no_hours_that_day' | 'outside_hours' | null> => {
+  const client = db as Pick<TxClient, 'providerAvailability'>
+  const date = DateTime.fromJSDate(params.startTime, { zone: params.timezone }).toISODate()
+  if (!date) return null
+  const { weekday } = getDateWindow(date, params.timezone)
+
+  const availability = await client.providerAvailability.findMany({
+    where: { providerId: params.providerId, weekday },
+    select: { startTime: true, endTime: true, locationId: true },
+  })
+  const schedules = availability.filter(
+    (a) => (a.locationId ?? null) === params.locationId || a.locationId == null
+  )
+  if (schedules.length === 0) return 'no_hours_that_day'
+
+  return isSlotWithinSchedules({
+    date,
+    timezone: params.timezone,
+    start: params.startTime,
+    end: params.endTime,
+    schedules,
+  })
+    ? null
+    : 'outside_hours'
 }
 
 /** An unavailability row as a blocked interval (server-local clock, as stored). */
