@@ -145,7 +145,17 @@ async function main(): Promise<void> {
     const tenant = await db.tenant.findUnique({ where: { slug: 'demo' } })
     if (!tenant) throw new Error('No "demo" tenant. Run `npx prisma db seed` first.')
     const clinic = await db.clinic.findFirst({ where: { tenantId: tenant.id } })
-    if (!clinic) throw new Error('The demo tenant has no clinic. Run `npx prisma db seed` first.')
+    if (!clinic) {
+      // Row-level security FILTERS rather than raising, so connecting as the app
+      // role makes the clinic simply invisible rather than producing a privilege
+      // error. That reads as "no clinic", which sends the tester off to re-seed
+      // a database that is already fine, so name the real cause here.
+      throw new Error(
+        'The demo tenant has no visible clinic. Either the seed has not run, or ' +
+          'this is connected as the app role and row-level security is hiding it: ' +
+          'this script needs the SUPERUSER DATABASE_URL (see §11.7 of the F2/F3 walkthrough).'
+      )
+    }
 
     const location = await db.location.findFirst({ where: { clinicId: clinic.id, isActive: true } })
     if (!location) throw new Error('The demo clinic has no location. Re-run `npx prisma db seed`.')
@@ -180,8 +190,7 @@ async function main(): Promise<void> {
       create: {
         email: 'patient.two@medoflow.test',
         password: hash,
-        firstName: 'Rohan',
-        lastName: 'Mehta',
+        name: 'Rohan Mehta',
         role: 'PATIENT',
         clinicId: clinic.id,
         isActive: true,
@@ -233,7 +242,7 @@ async function main(): Promise<void> {
             startTime: v.start,
             endTime: v.end,
             timezone: location.timezone,
-            priceAtBooking: new Prisma.Decimal(service.price),
+            priceAtBooking: new Prisma.Decimal(service.defaultPrice),
             ...(service.disciplineId ? { disciplineId: service.disciplineId } : {}),
             bookingSource: 'FRONT_DESK',
             // CONFIRMED, not COMPLETED, even for yesterday's visit: a status
