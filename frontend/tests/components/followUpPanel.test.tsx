@@ -26,6 +26,7 @@ import {
   followUpApproval,
   type FollowUpSelection,
 } from '@/components/followUp/FollowUpPanel'
+import { followUpNotifyKey } from '@/lib/followUpApi'
 
 const wrap = (ui: React.ReactElement) =>
   render(
@@ -176,6 +177,53 @@ describe('FollowUpPanel', () => {
     expect(await screen.findByText(/Follow-up booked for/i)).toBeInTheDocument()
     expect(screen.queryByRole('checkbox')).toBeNull()
     expect(screen.queryByRole('button', { name: /Change time/i })).toBeNull()
+  })
+
+  // Only claim the patient was told when they were. The panel used to say "The
+  // patient has been sent the details." unconditionally, which is a promise it
+  // could not keep with no messaging channel configured.
+  describe('whether it says the patient was told', () => {
+    const booked = {
+      ...proposal,
+      status: 'CONFIRMED' as const,
+      slotHoldId: null,
+      bookedAppointmentId: 'apt_1',
+    }
+
+    const wrapWithNotified = (notified: boolean | null | undefined) => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      if (notified !== undefined) {
+        client.setQueryData(followUpNotifyKey('s1'), notified)
+      }
+      return render(
+        <QueryClientProvider client={client}>
+          <FollowUpPanel sessionId="s1" onSelectionChange={() => {}} />
+        </QueryClientProvider>
+      )
+    }
+
+    it('says the patient was told when a channel actually carried it', async () => {
+      followUpApi.getFollowUpProposal.mockResolvedValue(booked)
+      wrapWithNotified(true)
+      expect(await screen.findByText(/Follow-up booked for/i)).toBeInTheDocument()
+      expect(screen.getByText(/has been sent the details/i)).toBeInTheDocument()
+    })
+
+    it('says nothing was sent, and what to do instead, when nothing was', async () => {
+      followUpApi.getFollowUpProposal.mockResolvedValue(booked)
+      wrapWithNotified(false)
+      expect(await screen.findByText(/Follow-up booked for/i)).toBeInTheDocument()
+      expect(screen.getByText(/No message could be sent/i)).toBeInTheDocument()
+      expect(screen.queryByText(/has been sent the details/i)).toBeNull()
+    })
+
+    it('makes no claim either way after a reload, rather than a stale one', async () => {
+      followUpApi.getFollowUpProposal.mockResolvedValue(booked)
+      wrapWithNotified(undefined)
+      expect(await screen.findByText(/Follow-up booked for/i)).toBeInTheDocument()
+      expect(screen.queryByText(/has been sent the details/i)).toBeNull()
+      expect(screen.queryByText(/No message could be sent/i)).toBeNull()
+    })
   })
 
   it('surfaces the server’s reason when a slot has gone', async () => {
