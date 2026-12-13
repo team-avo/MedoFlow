@@ -119,14 +119,21 @@ export function FollowUpPanel({ sessionId, disabled, onSelectionChange }: Props)
             which channel carried the message, and a channel of 'log' means
             nothing was sent: with no email or SMS configured this panel used to
             promise a message that never left the building. After a reload the
-            value is gone, so it makes no claim at all rather than a stale one. */}
+            value is gone, so it makes no claim at all rather than a stale one.
+
+            The failure names both causes because `notify()` falls through to
+            'log' for either: a channel that is not configured (no Twilio or
+            email credentials, the usual case on a demo server) OR one that
+            cannot reach this patient (no phone or e-mail on record). Blaming
+            only the patient record sent clinicians hunting through a patient
+            who had an address all along. */}
         {notified === true && (
           <p className="text-xs text-emerald-800">The patient has been sent the details.</p>
         )}
         {notified === false && (
           <p className="text-xs text-amber-800">
-            No message could be sent, because there is no email or SMS on file for this patient.
-            Tell them at the desk.
+            No message was sent: this clinic has no email or SMS channel set up, or there is no
+            contact detail on file for this patient. Tell them at the desk.
           </p>
         )}
       </section>

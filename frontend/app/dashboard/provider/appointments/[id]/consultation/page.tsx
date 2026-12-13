@@ -533,20 +533,30 @@ export default function ConsultationRoomPage() {
             ? 'This visit’s recording has already finished.'
             : null
 
+  // The note's own state outranks consent here. Consent governs what may be
+  // RECORDED, so it is the right thing to show while nothing has been captured
+  // -- but once a draft exists, saying "Awaiting consent" beside a finished
+  // SOAP note makes the page contradict itself. The demo conversation
+  // (POST /ai-scribe/session/:id/simulate) produces exactly that: it writes a
+  // DRAFT_GENERATED session and deliberately never touches consentStatus,
+  // because consent is a record of something a patient actually did and the
+  // demo must not forge one. That a demo draft is synthetic is said where it
+  // matters -- the toast on loading it, and the review screen's provenance
+  // line -- so this chip's job is to report the note, not consent.
   const overallStatusLabel = videoActive
     ? 'Live call'
     : recorder.isRecording
       ? 'Recording'
-      : session.consentStatus === 'PENDING'
-        ? 'Awaiting consent'
-        : session.consentStatus === 'DECLINED'
-          ? 'Consent declined'
-          : scribeStatus === 'APPROVED'
-            ? 'Approved'
-            : scribeStatus === 'DRAFT_GENERATED' || scribeStatus === 'EDITED'
-              ? 'Draft ready'
-              : scribeStatus === 'TRANSCRIBING' || session.recordingStatus === 'STORED'
-                ? 'AI drafting'
+      : scribeStatus === 'APPROVED'
+        ? 'Approved'
+        : scribeStatus === 'DRAFT_GENERATED' || scribeStatus === 'EDITED'
+          ? 'Draft ready'
+          : scribeStatus === 'TRANSCRIBING' || session.recordingStatus === 'STORED'
+            ? 'AI drafting'
+            : session.consentStatus === 'PENDING'
+              ? 'Awaiting consent'
+              : session.consentStatus === 'DECLINED'
+                ? 'Consent declined'
                 : 'Ready to start'
 
   return (
@@ -838,11 +848,18 @@ export default function ConsultationRoomPage() {
                             ? 'Ready to transcribe'
                             : caps && !caps.available
                               ? 'Not set up on this server'
-                              : session.consentStatus === 'GRANTED'
-                                ? 'Ready to record'
-                                : session.consentStatus === 'DECLINED'
-                                  ? 'Consent declined'
-                                  : 'Consent required'}
+                              : // Same reason as overallStatusLabel: a session
+                                // that already has a draft is not waiting on
+                                // consent to record, it is done recording.
+                                scribeStatus === 'APPROVED' ||
+                                  scribeStatus === 'DRAFT_GENERATED' ||
+                                  scribeStatus === 'EDITED'
+                                ? 'Draft already captured'
+                                : session.consentStatus === 'GRANTED'
+                                  ? 'Ready to record'
+                                  : session.consentStatus === 'DECLINED'
+                                    ? 'Consent declined'
+                                    : 'Consent required'}
                   </p>
                 </div>
               </div>

@@ -346,7 +346,7 @@ export async function installSchedulingMock(
         if (state.seriesConflictWeeks.includes(i)) {
           conflicts.push({
             date: iso(start).slice(0, 10),
-            reason: 'Provider has a conflicting appointment in this time slot',
+            reason: 'Dr. Lane already has another appointment at this time.',
           })
           continue
         }

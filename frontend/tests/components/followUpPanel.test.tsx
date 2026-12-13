@@ -213,8 +213,13 @@ describe('FollowUpPanel', () => {
       followUpApi.getFollowUpProposal.mockResolvedValue(booked)
       wrapWithNotified(false)
       expect(await screen.findByText(/Follow-up booked for/i)).toBeInTheDocument()
-      expect(screen.getByText(/No message could be sent/i)).toBeInTheDocument()
+      expect(screen.getByText(/No message was sent/i)).toBeInTheDocument()
       expect(screen.queryByText(/has been sent the details/i)).toBeNull()
+      // notify() falls through to the log channel for either reason, so the
+      // notice has to name both. It used to blame the patient record alone,
+      // which sent clinicians looking for a missing address that was there.
+      expect(screen.getByText(/no email or SMS channel set up/i)).toBeInTheDocument()
+      expect(screen.getByText(/no contact detail on file/i)).toBeInTheDocument()
     })
 
     it('makes no claim either way after a reload, rather than a stale one', async () => {

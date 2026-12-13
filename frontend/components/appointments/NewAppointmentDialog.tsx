@@ -10,7 +10,7 @@
  * location and a time from real availability, or press "Walk-in, now" for the
  * next free time today. A prepay service can be marked "collect at desk".
  */
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
 import { Copy, UserPlus, Zap } from 'lucide-react'
@@ -128,6 +128,17 @@ export function NewAppointmentDialog({
       (p) => p.name.toLowerCase().includes(q) || contactLabel(p.email)?.toLowerCase().includes(q)
     )
   }, [patients, patientQuery])
+
+  // The filter was correct but invisible: every result lived inside a closed
+  // <select>, so typing a name changed nothing on screen and a search that
+  // matched nothing looked identical to one that matched everything. When the
+  // search narrows to a single patient, pick them, but only while nothing in
+  // the list is already chosen, so this never overrides a deliberate choice.
+  const soleMatch = filteredPatients.length === 1 ? filteredPatients[0] : undefined
+  const selectionVisible = filteredPatients.some((p) => p.id === patientId)
+  useEffect(() => {
+    if (soleMatch && !selectionVisible) setPatientId(soleMatch.id)
+  }, [soleMatch, selectionVisible])
 
   const newPatientValid =
     newName.trim().length >= 2 && (newEmail.trim().length > 0 || newPhone.trim().length > 0)
@@ -321,12 +332,29 @@ export function NewAppointmentDialog({
               </div>
               {patientMode === 'existing' ? (
                 <div className="grid gap-2 sm:grid-cols-2">
-                  <Input
-                    aria-label="Search patients"
-                    placeholder="Search by name or email"
-                    value={patientQuery}
-                    onChange={(e) => setPatientQuery(e.target.value)}
-                  />
+                  <div className="space-y-1">
+                    <Input
+                      aria-label="Search patients"
+                      placeholder="Search by name or email"
+                      value={patientQuery}
+                      onChange={(e) => setPatientQuery(e.target.value)}
+                    />
+                    {patientQuery.trim().length > 0 && (
+                      <p
+                        className={cn(
+                          'text-xs',
+                          filteredPatients.length === 0 ? 'text-amber-700' : 'text-slate-500'
+                        )}
+                        role="status"
+                      >
+                        {filteredPatients.length === 0
+                          ? 'No patients match that search.'
+                          : filteredPatients.length === 1
+                            ? '1 match, selected below.'
+                            : `${filteredPatients.length} matches`}
+                      </p>
+                    )}
+                  </div>
                   <select
                     id="appt-patient"
                     aria-label="Patient"
