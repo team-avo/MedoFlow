@@ -15,6 +15,9 @@
  * from it, answers Yes to recording, and the room opens with consent. The
  * doctor sets their intake form to 45 minutes; the walk-in answers it for
  * their next visit, and the doctor sees both forms on the visit.
+ *
+ * Manual test round: the visit page warns before the room; the link and the
+ * pre-visit forms have no marketing chrome; each ends on a "Thank you" in view.
  */
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
@@ -85,8 +88,11 @@ test('front desk adds a phone-only walk-in and books them now', async ({ request
 test('the room waits for the onboarding form; Send to patient hands over the link', async ({
   page,
 }) => {
-  const room = `/dashboard/provider/appointments/${shared.firstVisit}/consultation`
-  await signIn(page, seed!.emails.provider, PASSWORD, room)
+  const visit = `/dashboard/provider/appointments/${shared.firstVisit}`
+  await signIn(page, seed!.emails.provider, PASSWORD, visit)
+  // Said on the visit page, before the doctor clicks in.
+  await expect(page.getByTestId('onboarding-pending')).toBeVisible()
+  await page.getByRole('link', { name: 'Enter Consultation Room' }).click()
   const gate = page.getByTestId('onboarding-gate')
   await expect(gate.getByText('Onboarding form not completed')).toBeVisible()
   await gate.getByRole('button', { name: 'Send to patient' }).click()
@@ -117,7 +123,9 @@ test('the walk-in sets up their account from the link and answers Yes to recordi
   await page.getByLabel(/Do you agree/).selectOption('yes')
   await page.getByLabel(/existing medical conditions/i).selectOption('no')
   await page.getByRole('button', { name: 'Submit' }).click()
-  await expect(page.getByText('Thank you')).toBeVisible()
+  await expect(page.getByText('Thank you')).toBeInViewport()
+  for (const chrome of ['Start free trial', 'Clinic login', 'Pricing', 'Cart'])
+    await expect(page.getByText(chrome, { exact: true })).toHaveCount(0)
 
   // Opening the link again: already done.
   await page.goto(`/forms/open?t=${token}`)
@@ -165,8 +173,10 @@ test("the walk-in answers the doctor's intake form for their next visit; the doc
   // seed's general clinic form.
   const doctors = page.getByLabel(/What would you like to discuss/)
   const general = page.getByLabel('Reason for visit')
-  for (let i = 0; i < 2 && /\/intake\//.test(page.url()); i++) {
-    await expect(doctors.or(general)).toBeVisible()
+  const done = page.getByTestId('intake-done')
+  for (let i = 0; i < 3; i++) {
+    await expect(doctors.or(general).or(done)).toBeVisible()
+    if (await done.isVisible()) break
     if (await doctors.isVisible()) {
       await doctors.fill('Synthetic: follow-up on sleep')
     } else {
@@ -176,7 +186,14 @@ test("the walk-in answers the doctor's intake form for their next visit; the doc
     await page.getByRole('button', { name: 'Submit' }).click()
     await page.waitForTimeout(500)
   }
-  await expect(page).not.toHaveURL(/\/intake\//)
+  // A thank-you in view, then the patient's own appointments (not the staff console).
+  await expect(done).toContainText('Thank you')
+  await expect(done).toBeInViewport()
+  await expect(done.getByRole('link', { name: 'Go to my appointments' })).toHaveAttribute(
+    'href',
+    '/account/appointments'
+  )
+  await expect(page.getByText('Start free trial', { exact: true })).toHaveCount(0)
 
   await page.context().clearCookies()
   await signIn(

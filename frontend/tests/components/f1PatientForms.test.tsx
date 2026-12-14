@@ -9,7 +9,12 @@
  *    name, sign-in, and the form itself.
  *  - The set-password page greets the person by name.
  *  - The doctor sees the onboarding answers with the visit's own forms.
+ *  - Manual test round fixes: a new question goes above the locked consent
+ *    question and is focused; "Thank you" starts at the top; signing out on
+ *    the link comes back to it; the pre-visit forms end on a thank-you and
+ *    lead to the patient's own appointments.
  */
+import React from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -20,11 +25,13 @@ const nav = vi.hoisted(() => ({
   replace: vi.fn(),
   push: vi.fn(),
   params: new URLSearchParams(),
+  routeParams: {} as Record<string, string>,
 }))
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: nav.replace, push: nav.push, refresh: vi.fn() }),
   useSearchParams: () => nav.params,
   usePathname: () => '/',
+  useParams: () => nav.routeParams,
 }))
 vi.mock('next/link', () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
@@ -51,8 +58,15 @@ const formsApi = vi.hoisted(() => ({
   activateFromFormLink: vi.fn(),
   openFormLink: vi.fn(),
   submitFormLink: vi.fn(),
+  getTemplatesForAppointment: vi.fn(),
 }))
 vi.mock('@/lib/formsApi', () => formsApi)
+
+const patientApi = vi.hoisted(() => ({ getAppointmentById: vi.fn() }))
+vi.mock('@/lib/patientApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/patientApi')>()),
+  getAppointmentById: patientApi.getAppointmentById,
+}))
 
 const http = vi.hoisted(() => ({ post: vi.fn() }))
 vi.mock('@/lib/api', () => ({ default: http }))
@@ -63,6 +77,7 @@ import { OnboardingGateCard } from '@/components/consultation/OnboardingGateCard
 import { IntakeFormsSection } from '@/components/intake/IntakeFormsSection'
 import FormLinkPage from '@/app/(public)/forms/open/page'
 import SetPasswordPage from '@/app/(auth)/set-password/page'
+import IntakePage from '@/app/(public)/intake/[appointmentId]/page'
 
 const TOKEN = 'a'.repeat(64)
 const onboardingTemplate: FormTemplate = {
@@ -95,6 +110,10 @@ beforeEach(() => {
   auth.user = null
   auth.isLoading = false
   nav.params = new URLSearchParams()
+  nav.routeParams = {}
+  // jsdom has no scrolling; the pages call these after a stage changes.
+  window.scrollTo = vi.fn() as unknown as typeof window.scrollTo
+  Element.prototype.scrollIntoView = vi.fn()
 })
 
 describe('FormFieldsEditor', () => {
@@ -115,6 +134,30 @@ describe('FormFieldsEditor', () => {
     expect(remove).toHaveLength(1)
     fireEvent.click(remove[0]!)
     expect(onChange).toHaveBeenCalledWith([RECORDING_CONSENT_FIELD])
+  })
+
+  it('adds a question above the locked consent question, scrolls to it and focuses it', async () => {
+    function Editor() {
+      const [fields, setFields] = React.useState(onboardingTemplate.fields)
+      return (
+        <FormFieldsEditor
+          fields={fields}
+          onChange={setFields}
+          lockedFieldIds={['recordingConsent']}
+        />
+      )
+    }
+    const { container } = render(<Editor />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add question' }))
+    const ids = [...container.querySelectorAll('[data-field-id]')].map((el) =>
+      el.getAttribute('data-field-id')
+    )
+    expect(ids).toHaveLength(3)
+    expect(ids[0]).toBe('allergies')
+    expect(ids[2]).toBe('recordingConsent')
+    const added = container.querySelector(`[data-field-id="${ids[1]}"]`)!
+    await waitFor(() => expect(added.contains(document.activeElement)).toBe(true))
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
   })
 })
 
@@ -340,6 +383,22 @@ describe('the form-link page (/forms/open?t=...)', () => {
       TOKEN,
       expect.objectContaining({ recordingConsent: 'yes' })
     )
+    // After a long form, the thanks must not sit above the fold.
+    expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 0 })
+  })
+
+  it('signed in while the link still sets up an account: Sign out comes back to the link', async () => {
+    nav.params = new URLSearchParams(`t=${TOKEN}`)
+    auth.user = { id: 'staff-1', role: 'FRONT_DESK' }
+    formsApi.previewFormLink.mockResolvedValue(
+      open({ needsAccountSetup: true, needsEmail: true, name: 'Sam Synthetic' })
+    )
+    auth.logout.mockResolvedValue(undefined)
+    render(<FormLinkPage />)
+    expect(await screen.findByText('Please sign out first')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith(`/forms/open?t=${TOKEN}`))
+    expect(auth.logout).toHaveBeenCalledWith('user')
   })
 
   it("someone else's link: says so and offers to sign out", async () => {
@@ -362,7 +421,7 @@ describe('the set-password page', () => {
       await screen.findByRole('heading', { name: 'Hi Dana Synthetic, set your password' })
     ).toBeInTheDocument()
     expect(screen.getByTestId('set-password-for')).toHaveTextContent(
-      "Create a password for Dana Synthetic's Medoflow account."
+      'Create a password for your Medoflow account.'
     )
     expect(http.post).toHaveBeenCalledWith('/auth/set-password/preview', { token: 'abc123' })
   })
@@ -429,5 +488,54 @@ describe("the doctor's view of a patient's forms", () => {
     expect(screen.getByText('Onboarding')).toBeInTheDocument()
     expect(screen.getByText('Before your visit')).toBeInTheDocument()
     expect(screen.queryByText('Earlier visit form')).not.toBeInTheDocument()
+  })
+})
+
+describe("the patient's pre-visit forms (/intake/<appointment>)", () => {
+  const generalForm: FormTemplate = {
+    id: 'tpl-gen',
+    name: 'Before your visit',
+    description: null,
+    scope: 'CLINIC',
+    kind: 'INTAKE',
+    isActive: true,
+    createdAt: '2026-12-01T00:00:00.000Z',
+    fields: [{ id: 'reason', type: 'text', label: 'Reason for visit', required: true }],
+  }
+
+  beforeEach(() => {
+    nav.routeParams = { appointmentId: 'appt-1' }
+    auth.user = { id: 'p1', role: 'PATIENT' }
+    patientApi.getAppointmentById.mockResolvedValue({
+      id: 'appt-1',
+      clinicId: 'c1',
+      clinic: { id: 'c1', name: 'Synthetic Physio' },
+    })
+    formsApi.getTemplatesForAppointment.mockResolvedValue([generalForm])
+    formsApi.submitFormResponse.mockResolvedValue({})
+  })
+
+  it('ends on a thank-you, not a silent redirect to the staff console', async () => {
+    wrap(<IntakePage />)
+    fireEvent.change(await screen.findByLabelText(/Reason for visit/), {
+      target: { value: 'Synthetic: a follow-up' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
+    const done = await screen.findByTestId('intake-done')
+    expect(done).toHaveTextContent('Thank you')
+    expect(done).toHaveTextContent('Your answers are with Synthetic Physio')
+    expect(screen.getByRole('link', { name: 'Go to my appointments' })).toHaveAttribute(
+      'href',
+      '/account/appointments'
+    )
+    expect(nav.push).not.toHaveBeenCalled()
+    expect(window.scrollTo).toHaveBeenCalledWith({ top: 0 })
+  })
+
+  it("Skip leads to the patient's own appointments", async () => {
+    wrap(<IntakePage />)
+    expect(
+      await screen.findByRole('link', { name: 'Skip and go to my appointments' })
+    ).toHaveAttribute('href', '/account/appointments')
   })
 })

@@ -9,10 +9,13 @@
  *    in a Referer, and no patient detail is in any URL.
  *  - A doctor's own intake form: questions and lead time.
  *  - The set-password page greets the person by name.
+ *  - Manual test round: the link page has no marketing chrome and its
+ *    "Thank you" is in view on a phone; the scribe console shows the
+ *    onboarding card before "Start", not a toast after it.
  */
 import { expect, test, type Page } from '@playwright/test'
 import { fail, installMockApi, ok, STAFF_EMAIL, STAFF_PASSWORD } from './mockApi'
-import { installScribeMock, JOIN_TOKEN } from './scribeMock'
+import { installScribeMock, JOIN_TOKEN, VISIT_ID } from './scribeMock'
 import { expectNoSeriousA11yViolations } from './helpers'
 
 test.use({ timezoneId: 'UTC', locale: 'en-US' })
@@ -161,6 +164,8 @@ test('a walk-in sets up their account from the link and answers the form once', 
   page,
 }) => {
   await installMockApi(page, { role: 'PATIENT' })
+  // A phone: where a long form pushed "Thank you" off-screen.
+  await page.setViewportSize({ width: 375, height: 640 })
   const calls: string[] = []
   const referers: string[] = []
   const urls: string[] = []
@@ -214,6 +219,9 @@ test('a walk-in sets up their account from the link and answers the form once', 
   await page.goto(`/forms/open?t=${TOKEN}`)
   await expect(page.getByRole('heading', { name: 'Hi Sam Synthetic' })).toBeVisible()
   await expect(page.locator('meta[name="referrer"]')).toHaveAttribute('content', 'no-referrer')
+  // A private form, not the marketing site: no sign-up offers or store around it.
+  for (const chrome of ['Start free trial', 'Clinic login', 'Pricing'])
+    await expect(page.getByText(chrome, { exact: true })).toHaveCount(0)
 
   await page.getByLabel('Your e-mail').fill(STAFF_EMAIL)
   await page.getByLabel('Choose a password').fill(STAFF_PASSWORD)
@@ -223,6 +231,7 @@ test('a walk-in sets up their account from the link and answers the form once', 
   await page.getByLabel(/Do you agree/).selectOption('no')
   await page.getByRole('button', { name: 'Submit' }).click()
   await expect(page.getByText('Thank you')).toBeVisible()
+  await expect(page.getByText('Thank you')).toBeInViewport()
   expect(submitted).toMatchObject({ responses: { recordingConsent: 'no' } })
   expect(calls).toEqual([
     '/form-links/preview',
@@ -316,4 +325,50 @@ test('the set-password page greets the person by name', async ({ page }) => {
   ).toBeVisible()
   await page.goto('/set-password?token=expired')
   await expect(page.getByText(/This link is invalid or has expired/)).toBeVisible()
+})
+
+test('the scribe console asks for the onboarding form before "Start", with a way on', async ({
+  page,
+}) => {
+  await installMockApi(page, { role: 'PROVIDER', signedIn: true })
+  await installScribeMock(page)
+  const appointmentId = 'appt-scribe-e2e'
+  let onboarded = false
+  await page.route(`${API}/**`, async (route) => {
+    const req = route.request()
+    if (req.method() === 'OPTIONS') return route.fallback()
+    const key = `${req.method()} ${new URL(req.url()).pathname.replace(/^\/api\/v1/, '')}`
+    // No scribe session yet for this visit.
+    if (key === `GET /ai-scribe/session/visit/${VISIT_ID}`) return ok(route, { session: null })
+    if (key === `GET /forms/onboarding/appointment/${appointmentId}`)
+      return ok(route, {
+        appointmentId,
+        patientId: PATIENT_ID,
+        status: {
+          required: true,
+          completed: onboarded,
+          completedAt: null,
+          consent: onboarded ? 'yes' : null,
+          responseId: null,
+        },
+        template: ONBOARDING,
+      })
+    if (key === `POST /forms/onboarding/patient/${PATIENT_ID}`) {
+      onboarded = true
+      return ok(route, { response: { id: 'r1', createdAt: '' } })
+    }
+    return route.fallback()
+  })
+
+  await page.goto(`/dashboard/provider/visits/${VISIT_ID}/scribe`)
+  const gate = page.getByTestId('onboarding-gate')
+  await expect(gate.getByText('Onboarding form not completed')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Start documentation session' })).toHaveCount(0)
+
+  await gate.getByRole('button', { name: 'Fill in now' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel(/Do you agree/).selectOption('yes')
+  await dialog.getByRole('button', { name: "Save the patient's answers" }).click()
+  await expect(page.getByRole('button', { name: 'Start documentation session' })).toBeVisible()
+  await expect(page.getByTestId('onboarding-gate')).toHaveCount(0)
 })
