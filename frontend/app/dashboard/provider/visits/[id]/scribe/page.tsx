@@ -21,6 +21,8 @@ import { useScribeCapabilities, useScribeSession } from '@/hooks/useScribeSessio
 import { ScribeWorkspace } from '@/components/aiScribe/ScribeWorkspace'
 import { ScribeConsentPanel } from '@/components/aiScribe/ScribeStatusPanels'
 import { ManualNoteModal } from '@/components/visit/ManualNoteModal'
+import { OnboardingGateCard } from '@/components/consultation/OnboardingGateCard'
+import { getOnboardingForAppointment } from '@/lib/formsApi'
 
 const STATUS_BADGES: Record<
   string,
@@ -55,15 +57,32 @@ function ProviderAIScribePageContent() {
   const { data: visit, refetch: refetchVisit } = useQuery({
     queryKey: ['visit-history', visitRecordId],
     queryFn: () => getVisitWithHistory(visitRecordId),
-    enabled: manualOpen,
   })
+
+  // F1: say up front when the patient's onboarding form is missing (the
+  // server would refuse "Start" with onboarding_incomplete), with the same
+  // way forward as the consultation room: send it, or fill it in now.
+  const appointmentId = visit?.appointmentId
+  const { data: onboarding, refetch: refetchOnboarding } = useQuery({
+    queryKey: ['onboarding-appointment', appointmentId],
+    queryFn: () => getOnboardingForAppointment(appointmentId!),
+    enabled: !!appointmentId && !session,
+    retry: false,
+  })
+  const onboardingMissing = !!onboarding?.status?.required && !onboarding.status.completed
 
   const onError = (err: unknown) => toast.error(apiErrorOf(err).message)
 
   const start = useMutation({
     mutationFn: () => startSession(visitRecordId),
     onSuccess: (s) => setSession(s),
-    onError,
+    onError: (err) => {
+      if (apiErrorOf(err).code === 'onboarding_incomplete' && appointmentId) {
+        void refetchOnboarding()
+        return
+      }
+      onError(err)
+    },
   })
 
   const attest = useMutation({
@@ -169,6 +188,11 @@ function ProviderAIScribePageContent() {
           <AppCard className="border-rose-200 p-8 text-center">
             <p className="text-sm text-rose-800">{apiErrorOf(scribe.error).message}</p>
           </AppCard>
+        ) : !session && onboardingMissing && appointmentId ? (
+          <OnboardingGateCard
+            appointmentId={appointmentId}
+            onCompleted={() => void refetchOnboarding()}
+          />
         ) : !session ? (
           <AppCard className="space-y-6 border-none p-12 text-center shadow-sm">
             <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-primary-50 text-primary-600">

@@ -27,6 +27,7 @@ import {
   getPatientEntitlements,
   getVisitByAppointment,
   createVisitRecord,
+  contactLabel,
 } from '@/lib/patientApi'
 import {
   getInvoicesByAppointment,
@@ -65,7 +66,7 @@ import { IntakeFormsSection } from '@/components/intake/IntakeFormsSection'
 import { PatientRecordSheet } from '@/components/patient/PatientRecordSheet'
 import { ManualNoteModal } from '@/components/visit/ManualNoteModal'
 import { Skeleton } from '@/components/ui/skeleton'
-import { getPatientForms } from '@/lib/formsApi'
+import { getOnboardingForAppointment, getPatientForms } from '@/lib/formsApi'
 import {
   createPrescription,
   getPrescriptionsByPatient,
@@ -113,6 +114,15 @@ export default function ProviderAppointmentDetailPage() {
     queryKey: ['forms', 'patient', appointment?.patientId, appointment?.clinicId],
     queryFn: () => getPatientForms(appointment!.patientId, appointment?.clinicId),
     enabled: !!appointment?.patientId,
+  })
+
+  // F1: warn here, before the doctor clicks in, when the room will ask for
+  // the patient's onboarding form.
+  const { data: onboarding } = useQuery({
+    queryKey: ['onboarding-appointment', id],
+    queryFn: () => getOnboardingForAppointment(id),
+    enabled: !!appointment && canOpenConsultation(appointment),
+    retry: false,
   })
 
   const { data: prescriptions = [], refetch: refetchPrescriptions } = useQuery({
@@ -170,7 +180,8 @@ export default function ProviderAppointmentDetailPage() {
   const roomClosedReason = consultationClosedReason(appointment)
 
   const patientName = (appointment as any).patient?.name ?? 'Patient'
-  const patientEmail = (appointment as any).patient?.email ?? null
+  // A walk-in's placeholder address tells staff nothing: hide it.
+  const patientEmail = contactLabel((appointment as any).patient?.email)
   const serviceDuration = (appointment.service as any)?.duration
 
   return (
@@ -294,6 +305,15 @@ export default function ProviderAppointmentDetailPage() {
                     {roomClosedReason && (
                       <p className="relative mx-auto mt-4 max-w-md rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">
                         {roomClosedReason} You can still write the note up by hand.
+                      </p>
+                    )}
+                    {roomOpen && onboarding?.status?.required && !onboarding.status.completed && (
+                      <p
+                        className="relative mx-auto mt-4 max-w-md rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900"
+                        data-testid="onboarding-pending"
+                      >
+                        Onboarding form not completed. The consultation room will ask for it, and
+                        you can send it to the patient or fill it in with them there.
                       </p>
                     )}
                     <div className="relative mt-6 flex flex-wrap items-center justify-center gap-3">
