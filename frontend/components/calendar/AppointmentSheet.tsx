@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetFooter } from '@/components/ui/sheet'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/common/StatusBadge'
-import { getAppointmentById, type AppointmentStatus } from '@/lib/patientApi'
+import { contactLabel, getAppointmentById, type AppointmentStatus } from '@/lib/patientApi'
 import { cancellationTerms, describeCancellationPolicy } from '@/lib/cancellationPolicy'
 import { CancelAppointmentDialog } from '@/components/appointments/CancelAppointmentDialog'
 import { CancelSeriesDialog } from '@/components/appointments/CancelSeriesDialog'
@@ -93,8 +93,10 @@ export function AppointmentSheet({
             <div>
               <p className="text-sm font-medium text-muted-foreground">Patient</p>
               <p className="mt-1 font-medium">{appointment.patient.name}</p>
-              {appointment.patient.email && (
-                <p className="text-sm text-muted-foreground">{appointment.patient.email}</p>
+              {contactLabel(appointment.patient.email) && (
+                <p className="text-sm text-muted-foreground">
+                  {contactLabel(appointment.patient.email)}
+                </p>
               )}
             </div>
             <div>

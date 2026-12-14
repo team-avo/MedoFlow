@@ -26,7 +26,7 @@ import {
   finalizeInvoice,
   recordManualInvoicePayment,
 } from '@/lib/invoiceApi'
-import { getPatientEntitlements, type PatientEntitlements } from '@/lib/patientApi'
+import { contactLabel, getPatientEntitlements, type PatientEntitlements } from '@/lib/patientApi'
 import { toast } from 'sonner'
 import {
   ShoppingCart,
@@ -358,7 +358,8 @@ export default function PointOfSalePage() {
               <SelectContent>
                 {patients.map((p) => (
                   <SelectItem key={p.id} value={p.id}>
-                    {p.name} ({p.email})
+                    {p.name}
+                    {contactLabel(p.email) ? ` (${contactLabel(p.email)})` : ''}
                   </SelectItem>
                 ))}
               </SelectContent>

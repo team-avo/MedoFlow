@@ -5,7 +5,7 @@ import React, { useState } from 'react'
 import Link from 'next/link'
 import { useAuth } from '@/contexts/AuthContext'
 import { getInvoices } from '@/lib/invoiceApi'
-import { getClinicAppointments } from '@/lib/patientApi'
+import { contactLabel, getClinicAppointments } from '@/lib/patientApi'
 import {
   AppCard,
   AppCardHeader,
@@ -168,7 +168,9 @@ function FrontDeskDashboardContent() {
                             <div className="font-bold text-slate-900">
                               {apt.patient?.name ?? 'Not set'}
                             </div>
-                            <div className="text-xs text-slate-500">{apt.patient?.email}</div>
+                            <div className="text-xs text-slate-500">
+                              {contactLabel(apt.patient?.email)}
+                            </div>
                           </div>
                         ),
                       },

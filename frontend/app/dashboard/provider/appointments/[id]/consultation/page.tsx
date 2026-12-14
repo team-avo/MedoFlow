@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import * as consultationApi from '@/lib/consultationApi'
 import * as aiScribeApi from '@/lib/aiScribeApi'
-import { createVisitRecord, getVisitByAppointment } from '@/lib/patientApi'
+import { contactLabel, createVisitRecord, getVisitByAppointment } from '@/lib/patientApi'
 import { apiErrorOf, type ApiErrorInfo } from '@/lib/apiError'
 import { startConsultationRecordingFlow } from '@/lib/consultationRecordingFlow'
 import { useAudioRecorder } from '@/hooks/useAudioRecorder'
@@ -975,8 +975,8 @@ export default function ConsultationRoomPage() {
                 <p className="mt-0.5 text-sm font-semibold text-slate-900">
                   {session.patient?.name ?? 'Unknown'}
                 </p>
-                {session.patient?.email && (
-                  <p className="text-xs text-slate-500">{session.patient.email}</p>
+                {contactLabel(session.patient?.email) && (
+                  <p className="text-xs text-slate-500">{contactLabel(session.patient?.email)}</p>
                 )}
               </div>
               {session.provider && (
