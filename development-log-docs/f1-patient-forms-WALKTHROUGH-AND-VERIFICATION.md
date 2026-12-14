@@ -49,8 +49,10 @@ Also asked for while building: **the set-password page names the person it is fo
 
 **Universal standard:**
 
-- Backend: typecheck clean (`src` + `tsconfig.test.json`), lint zero-warnings, **864 unit tests green**, **509 integration tests green** (2 benchmark files skipped), synthetic-fixture check, em-dash check and dependency audit clean.
-- Frontend: typecheck clean, lint zero-warnings, em-dash check and audit clean, **783 unit/component tests green** with coverage, `next build` green, **125 e2e tests green** (22 skipped: the opt-in live suites, this branch's included).
+The figures below are the **final ones, after merging `development`** (§14). The numbers each section quotes are from when that section was written; §13 and §14 say what changed.
+
+- Backend: typecheck clean (`src` + `tsconfig.test.json`), lint zero-warnings, **890 unit tests green**, **526 integration tests green** (2 benchmark files skipped), synthetic-fixture check, em-dash check and dependency audit clean.
+- Frontend: typecheck clean, lint zero-warnings, em-dash check and audit clean, **818 unit/component tests green**, `next build` green, **128 e2e tests green** (22 skipped: the opt-in live suites, this branch's included).
 - **Live, with no mocks:** the real API (Postgres as `medoflow_app`, row-level security enforced, field encryption on) and the real frontend built against it, driven in Chromium. §4.5 and §4.6.
 - **Still open:** peer review and merge, and the owner steps in §10.
 
@@ -606,6 +608,10 @@ pnpm lint                              # 0 warnings
 pnpm test
 #   Test Files  69 passed (69)
 #        Tests  818 passed (818)        (783 before)
+NEXT_PUBLIC_DISPLAY_TIMEZONE=UTC pnpm exec playwright test
+#   128 passed, 22 skipped (11.4m)      exit 0      (125 before)
 ```
+
+The live suite was not re-run after the merge: it needs a seeded stack, and the merge changed none of the paths it drives. It stands at the §4.5 result.
 
 **A note on the integration database, worth copying.** Creating it with a blanket `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES TO medoflow_app` makes two suites fail: `AuditLog` and `ClinicAgreement` are **append-only**, and the migrations deliberately `REVOKE UPDATE, DELETE, TRUNCATE` on them. The blanket grant hands those rights back and the append-only tests correctly object. Create the database and run `prisma migrate deploy`, and nothing else: the migrations grant exactly what the app role should have.
