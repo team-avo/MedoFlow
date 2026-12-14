@@ -549,7 +549,8 @@ export default function FormsPage() {
                   render: (t) => (
                     <div className="flex flex-col gap-1">
                       <AppBadge variant="secondary" className="w-fit">
-                        {SCOPE_LABELS[t.scope] ?? t.scope}
+                        {/* A doctor's intake form is theirs, not clinic-wide. */}
+                        {t.kind === 'INTAKE' ? 'This doctor' : (SCOPE_LABELS[t.scope] ?? t.scope)}
                       </AppBadge>
                       {t.discipline && (
                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-tighter">

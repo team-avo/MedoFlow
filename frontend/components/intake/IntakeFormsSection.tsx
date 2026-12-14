@@ -133,7 +133,8 @@ export function IntakeFormsSection({
             const fieldMap = new Map(templateFields.map((f) => [f.id, f]))
             return (
               <AccordionItem key={r.id} value={r.id}>
-                <AccordionTrigger>
+                {/* A form name, not a link: no underline on hover. */}
+                <AccordionTrigger className="hover:no-underline">
                   <span className="flex items-center gap-2">
                     {(r.template as { name?: string })?.name ?? 'Form'}
                     {r.template?.kind === 'ONBOARDING' && (

@@ -269,8 +269,26 @@ export function FormFieldsEditor({
   lockedFieldIds?: string[]
 }) {
   const locked = new Set(lockedFieldIds)
-  const addField = () =>
-    onChange([...fields, { id: genId(), type: 'text', label: '', required: false }])
+  const listRef = React.useRef<HTMLDivElement | null>(null)
+  const [addedId, setAddedId] = useState<string | null>(null)
+
+  // A new question goes above the first locked one (the onboarding form's
+  // consent question stays last), and is scrolled to and focused: on a long
+  // form it would otherwise appear off-screen and the click look dead.
+  const addField = () => {
+    const field: FormFieldDefinition = { id: genId(), type: 'text', label: '', required: false }
+    const at = fields.findIndex((f) => locked.has(f.id))
+    onChange(at === -1 ? [...fields, field] : [...fields.slice(0, at), field, ...fields.slice(at)])
+    setAddedId(field.id)
+  }
+  React.useEffect(() => {
+    if (!addedId) return
+    const row = listRef.current?.querySelector<HTMLElement>(`[data-field-id="${addedId}"]`)
+    if (!row) return
+    row.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+    row.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true })
+    setAddedId(null)
+  }, [addedId, fields])
   const updateField = (index: number, updated: FormFieldDefinition) =>
     onChange(fields.map((f, i) => (i === index ? updated : f)))
   const removeField = (index: number) => onChange(fields.filter((_, i) => i !== index))
@@ -291,20 +309,21 @@ export function FormFieldsEditor({
           No questions yet. Add one to get started.
         </div>
       ) : (
-        <div className="space-y-3">
-          {fields.map((field, i) =>
-            locked.has(field.id) ? (
-              <LockedFieldRow key={field.id} field={field} />
-            ) : (
-              <FieldRow
-                key={field.id}
-                field={field}
-                index={i}
-                onChange={(updated) => updateField(i, updated)}
-                onRemove={() => removeField(i)}
-              />
-            )
-          )}
+        <div className="space-y-3" ref={listRef}>
+          {fields.map((field, i) => (
+            <div key={field.id} data-field-id={field.id}>
+              {locked.has(field.id) ? (
+                <LockedFieldRow field={field} />
+              ) : (
+                <FieldRow
+                  field={field}
+                  index={i}
+                  onChange={(updated) => updateField(i, updated)}
+                  onRemove={() => removeField(i)}
+                />
+              )}
+            </div>
+          ))}
         </div>
       )}
     </div>
