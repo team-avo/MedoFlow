@@ -1,0 +1,312 @@
+'use client'
+
+/**
+ * The question builder for a form template: one row per question, add and
+ * remove. Shared by Settings > Forms and a doctor's own intake form (F1).
+ *
+ * F1: `lockedFieldIds` rows are shown but can't be edited or removed (the
+ * onboarding form's recording-consent question). The API refuses any change
+ * to them too.
+ */
+import React, { useState } from 'react'
+import { GripVertical, Lock, Plus, Trash2 } from 'lucide-react'
+import type { FormFieldDefinition } from '@/lib/formsApi'
+import { AppButton, AppInput } from '@/components/ui-system'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Checkbox } from '@/components/ui/checkbox'
+
+let _idCounter = 0
+const genId = () => `field_${Date.now()}_${++_idCounter}`
+
+// ── Field type options ─────────────────────────────────────────────────────────
+
+const FIELD_TYPES = [
+  { value: 'text', label: 'Short text' },
+  { value: 'textarea', label: 'Long text' },
+  { value: 'number', label: 'Number' },
+  { value: 'checkbox', label: 'Checkbox' },
+  { value: 'select', label: 'Dropdown' },
+] as const
+
+type FieldType = FormFieldDefinition['type']
+
+// ── Field editor row ───────────────────────────────────────────────────────────
+
+export function FieldRow({
+  field,
+  index,
+  onChange,
+  onRemove,
+}: {
+  field: FormFieldDefinition
+  index: number
+  onChange: (updated: FormFieldDefinition) => void
+  onRemove: () => void
+}) {
+  const [optionsText, setOptionsText] = useState(
+    field.options?.map((o) => o.label).join('\n') ?? ''
+  )
+
+  // CTO-21: "which ones?" asked when this yes/no question is answered Yes.
+  const yesNo =
+    field.type === 'checkbox' ||
+    (field.type === 'select' && (field.options ?? []).some((o) => o.value === 'yes'))
+  const [followUpText, setFollowUpText] = useState(
+    field.followUp?.options.map((o) => o.label).join('\n') ?? ''
+  )
+  const followUpOptions = (text: string) =>
+    text
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => ({ value: line.toLowerCase().replace(/\s+/g, '_'), label: line }))
+
+  const handleOptionsBlur = () => {
+    const options = optionsText
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => ({ value: line.toLowerCase().replace(/\s+/g, '_'), label: line }))
+    onChange({ ...field, options })
+  }
+
+  return (
+    <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+      <div className="flex items-start gap-3">
+        <GripVertical className="mt-2 h-4 w-4 shrink-0 text-slate-400" />
+        <div className="flex-1 space-y-3">
+          <div className="flex flex-wrap gap-3">
+            <div className="flex-1 min-w-[180px]">
+              <label className="block text-xs font-medium text-slate-600 mb-1">Field label</label>
+              <AppInput
+                value={field.label}
+                onChange={(e) => onChange({ ...field, label: e.target.value })}
+                placeholder={`Field ${index + 1}`}
+              />
+            </div>
+            <div className="w-40">
+              <label className="block text-xs font-medium text-slate-600 mb-1">Type</label>
+              <Select
+                value={field.type}
+                onValueChange={(val) =>
+                  onChange({
+                    ...field,
+                    type: val as FieldType,
+                    options: val === 'select' ? [] : undefined,
+                  })
+                }
+              >
+                <SelectTrigger className="h-9">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {FIELD_TYPES.map((t) => (
+                    <SelectItem key={t.value} value={t.value}>
+                      {t.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-end pb-1">
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+                <Checkbox
+                  checked={field.required ?? false}
+                  onCheckedChange={(checked) => onChange({ ...field, required: checked === true })}
+                />
+                Required
+              </label>
+            </div>
+          </div>
+          {field.type !== 'checkbox' && (
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Placeholder</label>
+              <AppInput
+                value={field.placeholder ?? ''}
+                onChange={(e) => onChange({ ...field, placeholder: e.target.value })}
+                placeholder="Optional placeholder text"
+              />
+            </div>
+          )}
+          {field.type === 'select' && (
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                Options (one per line)
+              </label>
+              <textarea
+                rows={3}
+                value={optionsText}
+                onChange={(e) => setOptionsText(e.target.value)}
+                onBlur={handleOptionsBlur}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                placeholder="Option one&#10;Option two&#10;Option three"
+              />
+            </div>
+          )}
+          {yesNo && (
+            <div className="space-y-2 rounded-lg border border-dashed border-slate-300 p-3">
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+                <Checkbox
+                  checked={!!field.followUp}
+                  onCheckedChange={(checked) =>
+                    onChange({
+                      ...field,
+                      followUp:
+                        checked === true
+                          ? {
+                              label: 'Which ones?',
+                              options: followUpOptions(followUpText),
+                              allowOther: true,
+                              required: true,
+                            }
+                          : undefined,
+                    })
+                  }
+                />
+                When the answer is Yes, ask which ones
+              </label>
+              {field.followUp && (
+                <>
+                  <AppInput
+                    aria-label="Follow-up question"
+                    value={field.followUp.label}
+                    onChange={(e) =>
+                      onChange({
+                        ...field,
+                        followUp: { ...field.followUp!, label: e.target.value },
+                      })
+                    }
+                  />
+                  <textarea
+                    rows={3}
+                    aria-label="Follow-up options (one per line)"
+                    value={followUpText}
+                    onChange={(e) => setFollowUpText(e.target.value)}
+                    onBlur={() =>
+                      onChange({
+                        ...field,
+                        followUp: { ...field.followUp!, options: followUpOptions(followUpText) },
+                      })
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                    placeholder="Diabetes&#10;High blood pressure"
+                  />
+                  <label className="flex items-center gap-2 text-xs text-slate-600">
+                    <Checkbox
+                      checked={field.followUp.allowOther ?? false}
+                      onCheckedChange={(checked) =>
+                        onChange({
+                          ...field,
+                          followUp: { ...field.followUp!, allowOther: checked === true },
+                        })
+                      }
+                    />
+                    Include &quot;Other&quot; with free text
+                  </label>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+        <button
+          type="button"
+          aria-label="Remove question"
+          onClick={onRemove}
+          className="mt-1 rounded p-1 text-slate-400 hover:bg-danger/10 hover:text-danger"
+        >
+          <Trash2 className="h-4 w-4" />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// ── A locked row (F1) ───────────────────────────────────────────────────────
+
+function LockedFieldRow({ field }: { field: FormFieldDefinition }) {
+  return (
+    <div
+      className="rounded-lg border border-slate-200 bg-white p-4"
+      data-testid={`locked-field-${field.id}`}
+    >
+      <div className="flex items-start gap-3">
+        <Lock className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+        <div className="flex-1 space-y-1">
+          <p className="text-sm font-medium text-slate-900">
+            {field.label}
+            {field.required && <span className="text-red-500"> *</span>}
+          </p>
+          {field.options && field.options.length > 0 && (
+            <p className="text-xs text-slate-500">
+              {field.options.map((o) => o.label).join(' / ')}
+            </p>
+          )}
+          <p className="text-xs text-slate-500">
+            Always asked. It can&rsquo;t be changed or removed: the answer decides whether the
+            patient&rsquo;s visits can be recorded.
+          </p>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ── The editor ───────────────────────────────────────────────────────────────
+
+export function FormFieldsEditor({
+  fields,
+  onChange,
+  lockedFieldIds = [],
+}: {
+  fields: FormFieldDefinition[]
+  onChange: (fields: FormFieldDefinition[]) => void
+  lockedFieldIds?: string[]
+}) {
+  const locked = new Set(lockedFieldIds)
+  const addField = () =>
+    onChange([...fields, { id: genId(), type: 'text', label: '', required: false }])
+  const updateField = (index: number, updated: FormFieldDefinition) =>
+    onChange(fields.map((f, i) => (i === index ? updated : f)))
+  const removeField = (index: number) => onChange(fields.filter((_, i) => i !== index))
+
+  return (
+    <div>
+      <div className="mb-2 flex items-center justify-between">
+        <span className="block text-sm font-medium text-slate-700">
+          Questions <span className="font-normal text-slate-400">({fields.length})</span>
+        </span>
+        <AppButton type="button" size="sm" variant="outline" onClick={addField}>
+          <Plus className="h-3.5 w-3.5" />
+          Add question
+        </AppButton>
+      </div>
+      {fields.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 py-8 text-center text-sm text-slate-500">
+          No questions yet. Add one to get started.
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {fields.map((field, i) =>
+            locked.has(field.id) ? (
+              <LockedFieldRow key={field.id} field={field} />
+            ) : (
+              <FieldRow
+                key={field.id}
+                field={field}
+                index={i}
+                onChange={(updated) => updateField(i, updated)}
+                onRemove={() => removeField(i)}
+              />
+            )
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

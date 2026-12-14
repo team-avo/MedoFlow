@@ -18,8 +18,16 @@ import { Card, CardContent, CardHeader } from '@/components/ui/Card'
 interface DynamicFormRendererProps {
   template: FormTemplate
   patientId: string
-  appointmentId: string
+  /** The visit the answers belong to; none for the onboarding form (F1). */
+  appointmentId?: string
   onComplete: () => void
+  /**
+   * F1: send the answers somewhere other than POST /forms/respond (a form
+   * link, or staff filling the onboarding form in with the patient).
+   */
+  onSubmit?: (responses: Record<string, unknown>) => Promise<unknown>
+  submitLabel?: string
+  className?: string
 }
 
 export function DynamicFormRenderer({
@@ -27,6 +35,9 @@ export function DynamicFormRenderer({
   patientId,
   appointmentId,
   onComplete,
+  onSubmit: submitTo,
+  submitLabel = 'Submit',
+  className = 'w-full max-w-xl',
 }: DynamicFormRendererProps) {
   const schema = React.useMemo(
     () => buildAnswersSchema((template.fields as FormFieldDefinition[]) ?? []),
@@ -66,12 +77,14 @@ export function DynamicFormRenderer({
   const onSubmit = async (values: Record<string, unknown>) => {
     setSubmitError(null)
     try {
-      await submitFormResponse({
-        templateId: template.id,
-        patientId,
-        appointmentId,
-        responses: values,
-      })
+      if (submitTo) await submitTo(values)
+      else
+        await submitFormResponse({
+          templateId: template.id,
+          patientId,
+          ...(appointmentId ? { appointmentId } : {}),
+          responses: values,
+        })
       onComplete()
     } catch (err) {
       setSubmitError(extractApiError(err, 'Failed to submit form. Please try again.').message)
@@ -81,7 +94,7 @@ export function DynamicFormRenderer({
   const fields = (template.fields as FormFieldDefinition[]) ?? []
 
   return (
-    <Card className="w-full max-w-xl">
+    <Card className={className}>
       <CardHeader>
         <h2 className="text-xl font-semibold text-gray-900">{template.name}</h2>
         {template.description && (
@@ -224,7 +237,7 @@ export function DynamicFormRenderer({
                 Submitting...
               </span>
             ) : (
-              'Submit'
+              submitLabel
             )}
           </button>
         </form>
