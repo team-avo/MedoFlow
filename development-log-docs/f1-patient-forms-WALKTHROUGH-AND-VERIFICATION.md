@@ -13,7 +13,7 @@ This is an extension of Component 3 (clinical records and forms). It reuses F2's
 
 **Owner decisions taken while building (2026-12-14):**
 
-- **Branch from `development` as it is.** The 9 unpushed `f2-f3-final-fixes` commits are not on this branch. Expect conflicts when both merge (§9).
+- **Branch from `development` as it is.** The 9 `f2-f3-final-fixes` commits were not on this branch when it started. They have since been merged into `development` (PR #34) and merged in here; see §14.
 - **Lead time per doctor**, set on their intake form: 30 minutes by default, 15 to 120 allowed.
 - **No backfill.** The database is wiped and re-stocked before clinics use this, so there are no "existing patients without an onboarding form" to excuse.
 - **Video visits get the same gate.**
@@ -369,7 +369,6 @@ To run the live browser check yourself, see the header of `frontend/e2e/live-pat
 ## 9. Known limits
 
 - **SMS needs `+country` numbers.** `normalisePhone` won't guess a country. Other numbers fall back to e-mail, then the log channel, which hands the link to staff.
-- **The 9 unpushed `f2-f3-final-fixes` commits will conflict** in `NewAppointmentDialog`, the consultation page and `consultationController`. Whichever merges second rebases.
 - **The patient's join-by-token video link is not gated** (§3.3). The doctor's side is, which is what stops the visit.
 - **The sign-up onboarding step is skipped while booking** (§6), on purpose.
 - **F2's `/appointments/manage?t=` page likely leaks its token in `Referer`**, the same way problem 2 did here. Same one-line fix in `next.config.js`, plus a test. Not on this branch.
@@ -385,7 +384,7 @@ Found by the manual round (§13) and **not fixed, by the owner's decision**:
 
 Also found, and not F1's:
 
-- **Pre-existing from F2/F3, already fixed on `f2-f3-final-fixes`:** the room header shows browser-local time, and "AI Scribe / Ready to record" contradicts a "Draft Ready" badge. They resolve on merge.
+- **Pre-existing from F2/F3:** the room header showed browser-local time, and "AI Scribe / Ready to record" contradicted a "Draft Ready" badge. Both were fixed on `f2-f3-final-fixes` and are now in this branch through the merge in §14.
 - **Inviting a staff member needs a custom role first** ("No roles created yet"). Pre-existing; §11 step 19 now invites a provider.
 - **The integration suite is order- and state-sensitive.** The tester's first run had 10 failures from app env leaking into the test process, and the second had 6 from rows left by the first; a clean run on a fresh database is green. Run it on a fresh DB with a clean env.
 - **`frontend/next-env.d.ts` is rewritten** by `next dev` and `next build` (quote style) and is not git-ignored, so it always shows as modified. Restore it before committing.
@@ -538,7 +537,7 @@ The tester also confirmed, outside §11: `Referrer-Policy: no-referrer` is serve
 
 **11e, the "Clinic playbook" card clipping "guide →": not reproduced.** Walked as the owner at 1280x720 and 1280x900: "Open guide →" is fully visible, and `elementFromPoint` at its right edge is the arrow itself, nothing overlapping. What is true is that the sidebar's nav scrolls **under** the fixed card, so the last item is cut at the card's top edge; that is ordinary scrolling, and the list scrolls. Left alone rather than changing a shared layout with no reproducible defect. Screenshots were taken and checked.
 
-**Defect 12** was two pre-existing F2/F3 issues (browser-local time in the room header, and a "Ready to record" label beside a "Draft Ready" badge), already fixed on `f2-f3-final-fixes`. They resolve on merge; see §9.
+**Defect 12** was two pre-existing F2/F3 issues (browser-local time in the room header, and a "Ready to record" label beside a "Draft Ready" badge), already fixed on `f2-f3-final-fixes`. Those fixes are now in this branch; see §14.
 
 ### 13.3 Re-verification after the fixes
 
@@ -567,3 +566,46 @@ pnpm exec playwright test e2e/live-patient-forms.spec.ts
 The live spec now also checks the visit page's warning before the room, that neither the link page nor the pre-visit forms carry marketing chrome, and that each ends on a "Thank you" in view leading to the patient's own appointments.
 
 The backend changed only in `prisma/seed.ts`, so its unit and integration suites were not re-run after the round; they stand at the §4.1 figures. Run them on a fresh database, with no app env in the shell (§9).
+
+---
+
+## 14. Merging `development` (2026-12-14)
+
+`f2-f3-final-fixes` was merged into `development` as PR #34, so the nine commits this log expected to conflict with are now upstream. `origin/development` (`a91d7e9`) was merged into this branch as `2c67a8d`.
+
+**Git reported no conflicts**, in the three files the log named or anywhere else. Six files had changes on both sides:
+
+| File                                              | Both sides touched                                                                                                  | Outcome                                                                                        |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `NewAppointmentDialog.tsx`                        | F1's onboarding block and booked-state wording; development's booking-window and "only promise what was sent" fixes | Clean. Development's invite-link block survives word for word, nested inside F1's booked state |
+| `consultation/page.tsx`                           | F1's gate card, patient forms and `contactLabel`; development's room-header fixes                                   | Clean                                                                                          |
+| `consultationController.ts`                       | F1's onboarding gate on the video room and token; development's refusal codes                                       | Clean, no development line changed                                                             |
+| `AppointmentSheet.tsx`                            | F1's `contactLabel`; development's clinician row                                                                    | Clean                                                                                          |
+| `fixtures.ts`, `freshClinicNoWebsite.int.test.ts` | F1's `requireOnboarding` option and gate assertions                                                                 | Clean                                                                                          |
+
+Each merged file was then read against `origin/development` line by line: every difference is an F1 addition, and nothing from development was dropped.
+
+**One thing the merge broke, which only the tests caught.** Development's new `tests/components/appointmentSheet.test.tsx` replaces the whole `@/lib/patientApi` module with a mock exporting only `getAppointmentById`. F1 had added `contactLabel` to that component, so all three of development's new sheet tests failed with "No contactLabel export is defined on the mock". The component is right and so is the test's intent, so the mock now keeps the real module (`importOriginal`) and stubs only the fetch. This is the clearest argument for running the other side's tests after a clean merge: nothing conflicted, and three tests still broke.
+
+### Verification after the merge
+
+```
+# Backend
+npm run typecheck                  # src + tsconfig.test.json: clean
+npm run lint                       # 0 warnings
+npm test
+#   Test Files  55 passed (55)
+#        Tests  890 passed (890)        (864 before the merge)
+npm run test:integration           # fresh mf_f1m, as medoflow_app, RLS enforced
+#   Test Files  37 passed | 2 skipped (39)
+#        Tests  526 passed | 2 skipped (528)   (509 before)
+
+# Frontend
+rm -rf .next/types && pnpm typecheck   # clean
+pnpm lint                              # 0 warnings
+pnpm test
+#   Test Files  69 passed (69)
+#        Tests  818 passed (818)        (783 before)
+```
+
+**A note on the integration database, worth copying.** Creating it with a blanket `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES TO medoflow_app` makes two suites fail: `AuditLog` and `ClinicAgreement` are **append-only**, and the migrations deliberately `REVOKE UPDATE, DELETE, TRUNCATE` on them. The blanket grant hands those rights back and the append-only tests correctly object. Create the database and run `prisma migrate deploy`, and nothing else: the migrations grant exactly what the app role should have.
