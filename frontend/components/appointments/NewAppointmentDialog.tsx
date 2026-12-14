@@ -251,9 +251,13 @@ export function NewAppointmentDialog({
     <Dialog open={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>New appointment</DialogTitle>
+          <DialogTitle>{booked ? 'Appointment booked' : 'New appointment'}</DialogTitle>
           <DialogDescription className="text-slate-600">
-            Book a walk-in or a phone call. No website or patient password needed.
+            {!booked
+              ? 'Book a walk-in or a phone call. No website or patient password needed.'
+              : onboardingFor && !onboardingDone
+                ? "Next: the patient's onboarding form."
+                : 'It is on the calendar.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -305,6 +309,10 @@ export function NewAppointmentDialog({
                         </Button>
                       )}
                       <SendOnboardingButton patientId={onboardingFor.patientId} />
+                      {/* With the other choices, not a lone primary button below. */}
+                      <Button type="button" variant="ghost" onClick={close}>
+                        Later
+                      </Button>
                     </div>
                     {onboarding?.template && (
                       <OnboardingFillDialog
@@ -319,11 +327,13 @@ export function NewAppointmentDialog({
                 )}
               </div>
             )}
-            <DialogFooter>
-              <Button type="button" onClick={close}>
-                {onboardingFor && !onboardingDone ? 'Later' : 'Done'}
-              </Button>
-            </DialogFooter>
+            {!(onboardingFor && !onboardingDone) && (
+              <DialogFooter>
+                <Button type="button" onClick={close}>
+                  Done
+                </Button>
+              </DialogFooter>
+            )}
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">

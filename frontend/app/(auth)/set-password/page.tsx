@@ -128,8 +128,9 @@ function SetPasswordForm() {
           {name ? `Hi ${name}, set your password` : 'Set your password'}
         </h1>
         <p className="mt-1 text-sm text-muted-foreground" data-testid="set-password-for">
+          {/* The heading already greets them by name. */}
           {name
-            ? `Create a password for ${name}'s Medoflow account.`
+            ? 'Create a password for your Medoflow account.'
             : 'Create a password to access your Medoflow account.'}
         </p>
       </AppCardHeader>
