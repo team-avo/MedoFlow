@@ -5,14 +5,11 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { Plus, Trash2, GripVertical } from 'lucide-react'
-
-let _idCounter = 0
-const genId = () => `field_${Date.now()}_${++_idCounter}`
+import { ClipboardCheck, Plus } from 'lucide-react'
 import {
   listTemplates,
   createTemplate,
-  addDefaultIntakeTemplate,
+  addDefaultOnboardingTemplate,
   updateTemplate,
   disableTemplate,
   type FormTemplate,
@@ -20,8 +17,15 @@ import {
   type FormScope,
   type CreateTemplatePayload,
 } from '@/lib/formsApi'
+import { getCurrentClinic, updateClinic } from '@/lib/clinicAdminApi'
+import { useAuth } from '@/contexts/AuthContext'
+import { apiErrorOf } from '@/lib/apiError'
+import { FormFieldsEditor } from '@/components/forms/FormFieldsEditor'
 import { getDisciplines } from '@/lib/disciplineApi'
-import { formTemplateCreatePayloadSchema } from '@/lib/schemas/clinicalRecords'
+import {
+  formTemplateCreatePayloadSchema,
+  RECORDING_CONSENT_FIELD_ID,
+} from '@/lib/schemas/clinicalRecords'
 import { getDashboardServices } from '@/lib/serviceApi'
 import { useAppToast } from '@/hooks/useAppToast'
 import { useSystemModal } from '@/hooks/useSystemModal'
@@ -47,208 +51,6 @@ import {
 } from '@/components/ui/select'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Skeleton } from '@/components/ui/skeleton'
-
-// ── Field type options ─────────────────────────────────────────────────────────
-
-const FIELD_TYPES = [
-  { value: 'text', label: 'Short text' },
-  { value: 'textarea', label: 'Long text' },
-  { value: 'number', label: 'Number' },
-  { value: 'checkbox', label: 'Checkbox' },
-  { value: 'select', label: 'Dropdown' },
-] as const
-
-type FieldType = FormFieldDefinition['type']
-
-// ── Field editor row ───────────────────────────────────────────────────────────
-
-function FieldRow({
-  field,
-  index,
-  onChange,
-  onRemove,
-}: {
-  field: FormFieldDefinition
-  index: number
-  onChange: (updated: FormFieldDefinition) => void
-  onRemove: () => void
-}) {
-  const [optionsText, setOptionsText] = useState(
-    field.options?.map((o) => o.label).join('\n') ?? ''
-  )
-
-  // CTO-21: "which ones?" asked when this yes/no question is answered Yes.
-  const yesNo =
-    field.type === 'checkbox' ||
-    (field.type === 'select' && (field.options ?? []).some((o) => o.value === 'yes'))
-  const [followUpText, setFollowUpText] = useState(
-    field.followUp?.options.map((o) => o.label).join('\n') ?? ''
-  )
-  const followUpOptions = (text: string) =>
-    text
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .map((line) => ({ value: line.toLowerCase().replace(/\s+/g, '_'), label: line }))
-
-  const handleOptionsBlur = () => {
-    const options = optionsText
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .map((line) => ({ value: line.toLowerCase().replace(/\s+/g, '_'), label: line }))
-    onChange({ ...field, options })
-  }
-
-  return (
-    <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-      <div className="flex items-start gap-3">
-        <GripVertical className="mt-2 h-4 w-4 shrink-0 text-slate-400" />
-        <div className="flex-1 space-y-3">
-          <div className="flex flex-wrap gap-3">
-            <div className="flex-1 min-w-[180px]">
-              <label className="block text-xs font-medium text-slate-600 mb-1">Field label</label>
-              <AppInput
-                value={field.label}
-                onChange={(e) => onChange({ ...field, label: e.target.value })}
-                placeholder={`Field ${index + 1}`}
-              />
-            </div>
-            <div className="w-40">
-              <label className="block text-xs font-medium text-slate-600 mb-1">Type</label>
-              <Select
-                value={field.type}
-                onValueChange={(val) =>
-                  onChange({
-                    ...field,
-                    type: val as FieldType,
-                    options: val === 'select' ? [] : undefined,
-                  })
-                }
-              >
-                <SelectTrigger className="h-9">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {FIELD_TYPES.map((t) => (
-                    <SelectItem key={t.value} value={t.value}>
-                      {t.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex items-end pb-1">
-              <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
-                <Checkbox
-                  checked={field.required ?? false}
-                  onCheckedChange={(checked) => onChange({ ...field, required: checked === true })}
-                />
-                Required
-              </label>
-            </div>
-          </div>
-          {field.type !== 'checkbox' && (
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Placeholder</label>
-              <AppInput
-                value={field.placeholder ?? ''}
-                onChange={(e) => onChange({ ...field, placeholder: e.target.value })}
-                placeholder="Optional placeholder text"
-              />
-            </div>
-          )}
-          {field.type === 'select' && (
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
-                Options (one per line)
-              </label>
-              <textarea
-                rows={3}
-                value={optionsText}
-                onChange={(e) => setOptionsText(e.target.value)}
-                onBlur={handleOptionsBlur}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
-                placeholder="Option one&#10;Option two&#10;Option three"
-              />
-            </div>
-          )}
-          {yesNo && (
-            <div className="space-y-2 rounded-lg border border-dashed border-slate-300 p-3">
-              <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
-                <Checkbox
-                  checked={!!field.followUp}
-                  onCheckedChange={(checked) =>
-                    onChange({
-                      ...field,
-                      followUp:
-                        checked === true
-                          ? {
-                              label: 'Which ones?',
-                              options: followUpOptions(followUpText),
-                              allowOther: true,
-                              required: true,
-                            }
-                          : undefined,
-                    })
-                  }
-                />
-                When the answer is Yes, ask which ones
-              </label>
-              {field.followUp && (
-                <>
-                  <AppInput
-                    aria-label="Follow-up question"
-                    value={field.followUp.label}
-                    onChange={(e) =>
-                      onChange({
-                        ...field,
-                        followUp: { ...field.followUp!, label: e.target.value },
-                      })
-                    }
-                  />
-                  <textarea
-                    rows={3}
-                    aria-label="Follow-up options (one per line)"
-                    value={followUpText}
-                    onChange={(e) => setFollowUpText(e.target.value)}
-                    onBlur={() =>
-                      onChange({
-                        ...field,
-                        followUp: { ...field.followUp!, options: followUpOptions(followUpText) },
-                      })
-                    }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                    placeholder="Diabetes&#10;High blood pressure"
-                  />
-                  <label className="flex items-center gap-2 text-xs text-slate-600">
-                    <Checkbox
-                      checked={field.followUp.allowOther ?? false}
-                      onCheckedChange={(checked) =>
-                        onChange({
-                          ...field,
-                          followUp: { ...field.followUp!, allowOther: checked === true },
-                        })
-                      }
-                    />
-                    Include &quot;Other&quot; with free text
-                  </label>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={onRemove}
-          className="mt-1 rounded p-1 text-slate-400 hover:bg-danger/10 hover:text-danger"
-        >
-          <Trash2 className="h-4 w-4" />
-        </button>
-      </div>
-    </div>
-  )
-}
 
 // ── Template form schema ───────────────────────────────────────────────────────
 
@@ -309,6 +111,9 @@ function TemplateDialog({
   })
 
   const scope = watch('scope')
+  // F1: the onboarding form and a doctor's intake form are always clinic-wide.
+  const kind = editing?.kind ?? 'GENERAL'
+  const fixedScope = kind !== 'GENERAL'
 
   // Reset form + fields when dialog opens/closes or editing target changes
   React.useEffect(() => {
@@ -325,14 +130,16 @@ function TemplateDialog({
   }, [open, editing, reset])
 
   const saveMutation = useMutation({
-    mutationFn: (payload: CreateTemplatePayload) =>
-      editing ? updateTemplate(editing.id, payload) : createTemplate(payload),
+    mutationFn: (payload: CreateTemplatePayload | Omit<CreateTemplatePayload, 'kind'>) =>
+      editing
+        ? updateTemplate(editing.id, payload)
+        : createTemplate(payload as CreateTemplatePayload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['formTemplates'] })
       onOpenChange(false)
       toast.success(editing ? 'Template updated' : 'Template created')
     },
-    onError: () => toast.error('Failed to save template'),
+    onError: (err) => toast.error(apiErrorOf(err).message || 'Failed to save template'),
   })
 
   const onSubmit = (data: TemplateFormData) => {
@@ -343,12 +150,15 @@ function TemplateDialog({
     const payload: CreateTemplatePayload = {
       name: data.name,
       description: data.description || undefined,
-      scope: data.scope,
+      scope: fixedScope ? 'CLINIC' : data.scope,
       fields,
-      ...(data.scope === 'DISCIPLINE' && data.disciplineId
+      ...(kind === 'ONBOARDING' ? { kind: 'ONBOARDING' as const } : {}),
+      ...(!fixedScope && data.scope === 'DISCIPLINE' && data.disciplineId
         ? { disciplineId: data.disciplineId }
         : {}),
-      ...(data.scope === 'SERVICE' && data.serviceId ? { serviceId: data.serviceId } : {}),
+      ...(!fixedScope && data.scope === 'SERVICE' && data.serviceId
+        ? { serviceId: data.serviceId }
+        : {}),
     }
     // Same rules as the API (F3.2): every field labelled, selects have options.
     const checked = formTemplateCreatePayloadSchema.safeParse(payload)
@@ -356,26 +166,24 @@ function TemplateDialog({
       toast.error(checked.error.issues[0]?.message ?? 'Please check the form fields')
       return
     }
-    saveMutation.mutate(payload)
-  }
-
-  const addField = () => {
-    setFields((prev) => [...prev, { id: genId(), type: 'text', label: '', required: false }])
-  }
-
-  const updateField = (index: number, updated: FormFieldDefinition) => {
-    setFields((prev) => prev.map((f, i) => (i === index ? updated : f)))
-  }
-
-  const removeField = (index: number) => {
-    setFields((prev) => prev.filter((_, i) => i !== index))
+    // The update route takes no kind: it is fixed once a form exists.
+    const { kind: _kind, ...update } = payload
+    saveMutation.mutate(editing ? update : payload)
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{editing ? 'Edit Template' : 'New Form Template'}</DialogTitle>
+          <DialogTitle>
+            {kind === 'ONBOARDING'
+              ? 'Edit the onboarding form'
+              : kind === 'INTAKE'
+                ? 'Edit a doctor\u2019s intake form'
+                : editing
+                  ? 'Edit Template'
+                  : 'New Form Template'}
+          </DialogTitle>
         </DialogHeader>
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-5 pt-2">
@@ -399,31 +207,39 @@ function TemplateDialog({
           </div>
 
           {/* Scope */}
-          <div>
-            <label className="block text-sm font-medium text-slate-700">Scope</label>
-            <p className="text-xs text-slate-500 mb-1">
-              Controls when this form is shown to patients.
+          {fixedScope ? (
+            <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
+              {kind === 'ONBOARDING'
+                ? 'Asked once of every patient, before their first consultation at this clinic.'
+                : `Sent ${editing?.leadMinutes ?? 30} minutes before this doctor\u2019s visits, after a patient\u2019s first. The doctor sets the time on their own Intake form page.`}
             </p>
-            <Controller
-              control={control}
-              name="scope"
-              render={({ field }) => (
-                <Select value={field.value} onValueChange={field.onChange}>
-                  <SelectTrigger className="h-9">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="CLINIC">Clinic-wide (all bookings)</SelectItem>
-                    <SelectItem value="DISCIPLINE">Discipline (specific discipline)</SelectItem>
-                    <SelectItem value="SERVICE">Service (specific service)</SelectItem>
-                  </SelectContent>
-                </Select>
-              )}
-            />
-          </div>
+          ) : (
+            <div>
+              <label className="block text-sm font-medium text-slate-700">Scope</label>
+              <p className="text-xs text-slate-500 mb-1">
+                Controls when this form is shown to patients.
+              </p>
+              <Controller
+                control={control}
+                name="scope"
+                render={({ field }) => (
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger className="h-9">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="CLINIC">Clinic-wide (all bookings)</SelectItem>
+                      <SelectItem value="DISCIPLINE">Discipline (specific discipline)</SelectItem>
+                      <SelectItem value="SERVICE">Service (specific service)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            </div>
+          )}
 
           {/* Discipline selector */}
-          {scope === 'DISCIPLINE' && (
+          {!fixedScope && scope === 'DISCIPLINE' && (
             <div>
               <label className="block text-sm font-medium text-slate-700">Discipline</label>
               <Controller
@@ -448,7 +264,7 @@ function TemplateDialog({
           )}
 
           {/* Service selector */}
-          {scope === 'SERVICE' && (
+          {!fixedScope && scope === 'SERVICE' && (
             <div>
               <label className="block text-sm font-medium text-slate-700">Service</label>
               <Controller
@@ -473,34 +289,11 @@ function TemplateDialog({
           )}
 
           {/* Field builder */}
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <label className="block text-sm font-medium text-slate-700">
-                Fields <span className="font-normal text-slate-400">({fields.length})</span>
-              </label>
-              <AppButton type="button" size="sm" variant="outline" onClick={addField}>
-                <Plus className="h-3.5 w-3.5" />
-                Add Field
-              </AppButton>
-            </div>
-            {fields.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 py-8 text-center text-sm text-slate-500">
-                No fields yet. Add a field to get started.
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {fields.map((field, i) => (
-                  <FieldRow
-                    key={field.id}
-                    field={field}
-                    index={i}
-                    onChange={(updated) => updateField(i, updated)}
-                    onRemove={() => removeField(i)}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
+          <FormFieldsEditor
+            fields={fields}
+            onChange={setFields}
+            lockedFieldIds={kind === 'ONBOARDING' ? [RECORDING_CONSENT_FIELD_ID] : []}
+          />
 
           {/* Actions */}
           <div className="flex justify-end gap-2 border-t pt-4">
@@ -525,6 +318,30 @@ const SCOPE_LABELS: Record<string, string> = {
   SERVICE: 'Service',
 }
 
+/** F1: what a form is for, at a glance. */
+function KindBadge({ template: t }: { template: FormTemplate }) {
+  if (t.kind === 'ONBOARDING')
+    return (
+      <AppBadge variant="secondary" className="w-fit">
+        Onboarding
+      </AppBadge>
+    )
+  if (t.kind === 'INTAKE')
+    return (
+      <div className="flex flex-col gap-1">
+        <AppBadge variant="secondary" className="w-fit">
+          Doctor&rsquo;s intake
+        </AppBadge>
+        <span className="text-xs text-slate-500">
+          {t.provider ? `${t.provider.firstName} ${t.provider.lastName}` : 'A doctor'} ·{' '}
+          {t.leadMinutes ?? 30} min before
+          {t.isActive ? '' : ' · off'}
+        </span>
+      </div>
+    )
+  return <span className="text-xs text-slate-500">General</span>
+}
+
 export default function FormsPage() {
   const queryClient = useQueryClient()
   const toast = useAppToast()
@@ -532,17 +349,37 @@ export default function FormsPage() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingTemplate, setEditingTemplate] = useState<FormTemplate | null>(null)
 
-  const addDefault = async () => {
+  const { user } = useAuth()
+  const isOwner = user?.role === 'SUPER_ADMIN'
+
+  const addOnboarding = async () => {
     try {
-      const { created } = await addDefaultIntakeTemplate()
+      const { created } = await addDefaultOnboardingTemplate()
       await queryClient.invalidateQueries({ queryKey: ['formTemplates'] })
-      toast.success(
-        created ? 'Default intake form added' : 'The default intake form is already here'
-      )
-    } catch {
-      toast.error('Could not add the default intake form')
+      toast.success(created ? 'Onboarding form added' : 'The onboarding form is already here')
+    } catch (err) {
+      toast.error(apiErrorOf(err).message || 'Could not add the onboarding form')
     }
   }
+
+  // F1: the clinic setting that relaxes the consultation-room check.
+  const { data: clinic } = useQuery({
+    queryKey: ['currentClinic'],
+    queryFn: getCurrentClinic,
+    enabled: isOwner,
+  })
+  const requireMutation = useMutation({
+    mutationFn: (requireOnboardingForm: boolean) => updateClinic({ requireOnboardingForm }),
+    onSuccess: (_d, value) => {
+      queryClient.invalidateQueries({ queryKey: ['currentClinic'] })
+      toast.success(
+        value
+          ? 'Consultations now wait for the onboarding form'
+          : 'Consultations no longer wait for the onboarding form'
+      )
+    },
+    onError: () => toast.error('Could not change the setting'),
+  })
 
   const {
     data: templates,
@@ -552,6 +389,8 @@ export default function FormsPage() {
     queryKey: ['formTemplates'],
     queryFn: listTemplates,
   })
+
+  const onboarding = templates?.find((t) => t.kind === 'ONBOARDING' && t.isActive) ?? null
 
   const disableMutation = useMutation({
     mutationFn: disableTemplate,
@@ -587,16 +426,9 @@ export default function FormsPage() {
     <PageContainer className="space-y-8">
       <AppPageHeader
         title="Form Templates"
-        description="Manage intake and visit forms shown to patients."
+        description="The onboarding form every patient fills in once, each doctor's intake form, and any other forms shown to patients."
         actions={
           <div className="flex flex-wrap gap-2">
-            <AppButton
-              variant="outline"
-              onClick={() => void addDefault()}
-              className="rounded-full px-5"
-            >
-              Add default intake form
-            </AppButton>
             <AppButton
               onClick={() => {
                 setEditingTemplate(null)
@@ -610,6 +442,58 @@ export default function FormsPage() {
           </div>
         }
       />
+
+      {/* F1: the onboarding form and the consultation-room check */}
+      {!isLoading && !error && (
+        <AppCard className="border-none shadow-sm" data-testid="onboarding-card">
+          <AppCardContent className="space-y-4 p-6">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <ClipboardCheck className="mt-0.5 h-5 w-5 text-accent" aria-hidden />
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900">Onboarding form</h2>
+                  <p className="text-sm text-slate-600">
+                    Filled in once by every patient, before their first consultation. It includes
+                    their recording consent; that question is fixed.
+                  </p>
+                  {onboarding && (
+                    <p className="mt-1 text-xs text-slate-500">
+                      {onboarding.name} · {onboarding.fields.length} questions
+                    </p>
+                  )}
+                </div>
+              </div>
+              {onboarding ? (
+                <AppButton variant="outline" onClick={() => handleEdit(onboarding)}>
+                  Edit questions
+                </AppButton>
+              ) : (
+                <AppButton onClick={() => void addOnboarding()}>Add the onboarding form</AppButton>
+              )}
+            </div>
+            {isOwner && clinic && (
+              <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 p-3 text-sm text-slate-700">
+                <Checkbox
+                  aria-label="Require the onboarding form before a consultation"
+                  checked={clinic.requireOnboardingForm !== false}
+                  disabled={requireMutation.isPending}
+                  onCheckedChange={(checked) => requireMutation.mutate(checked === true)}
+                />
+                <span>
+                  <span className="font-medium text-slate-900">
+                    Require the onboarding form before a consultation
+                  </span>
+                  <span className="block text-xs text-slate-500">
+                    When on, a doctor can&rsquo;t open the consultation room, start a video call or
+                    use the AI scribe until the patient&rsquo;s form is done. Staff can send it or
+                    fill it in with the patient from the room.
+                  </span>
+                </span>
+              </label>
+            )}
+          </AppCardContent>
+        </AppCard>
+      )}
 
       <AppCard className="border-none shadow-sm overflow-hidden">
         <AppCardHeader className="bg-slate-50/50 border-b-0 py-6 px-8">
@@ -655,12 +539,18 @@ export default function FormsPage() {
                   render: (t) => <span className="font-bold text-slate-900">{t.name}</span>,
                 },
                 {
+                  key: 'kind',
+                  header: 'Kind',
+                  render: (t) => <KindBadge template={t} />,
+                },
+                {
                   key: 'scope',
                   header: 'Scope',
                   render: (t) => (
                     <div className="flex flex-col gap-1">
                       <AppBadge variant="secondary" className="w-fit">
-                        {SCOPE_LABELS[t.scope] ?? t.scope}
+                        {/* A doctor's intake form is theirs, not clinic-wide. */}
+                        {t.kind === 'INTAKE' ? 'This doctor' : (SCOPE_LABELS[t.scope] ?? t.scope)}
                       </AppBadge>
                       {t.discipline && (
                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-tighter">
@@ -707,15 +597,17 @@ export default function FormsPage() {
                       >
                         Edit
                       </AppButton>
-                      <AppButton
-                        variant="ghost"
-                        size="sm"
-                        className="text-danger hover:bg-danger/10 rounded-full font-bold"
-                        onClick={() => handleDisable(t.id, t.name)}
-                        disabled={disableMutation.isPending}
-                      >
-                        Disable
-                      </AppButton>
+                      {t.kind !== 'ONBOARDING' && (
+                        <AppButton
+                          variant="ghost"
+                          size="sm"
+                          className="text-danger hover:bg-danger/10 rounded-full font-bold"
+                          onClick={() => handleDisable(t.id, t.name)}
+                          disabled={disableMutation.isPending}
+                        >
+                          Disable
+                        </AppButton>
+                      )}
                     </div>
                   ),
                 },

@@ -87,6 +87,9 @@ export async function createClinicPatient(
         phone,
         role: 'PATIENT',
         clinicId,
+        // F1: nobody knows this password; the patient sets up the account from
+        // their form link (or the invite link) before they can sign in.
+        mustSetPassword: true,
         password: await argon2.hash(crypto.randomBytes(32).toString('hex'), {
           type: argon2.argon2id,
         }),

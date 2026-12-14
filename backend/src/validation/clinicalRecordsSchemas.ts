@@ -9,6 +9,12 @@
  */
 import { z } from 'zod'
 import type { ApiError } from '../types/errors'
+import {
+  INTAKE_LEAD_MINUTES_MAX,
+  INTAKE_LEAD_MINUTES_MIN,
+  RECORDING_CONSENT_FIELD,
+  RECORDING_CONSENT_FIELD_ID,
+} from '../config/defaultPatientForms'
 
 export const LIMITS = {
   idMax: 64,
@@ -185,6 +191,45 @@ const scopeMessage = {
   path: ['scope'],
 }
 
+// ── F1: form kinds ─────────────────────────────────────────────────────────
+
+export const FORM_KINDS = ['GENERAL', 'ONBOARDING', 'INTAKE'] as const
+export type FormKindValue = (typeof FORM_KINDS)[number]
+
+/** Minutes before a visit a doctor's intake form is sent. */
+export const leadMinutesSchema = z
+  .number()
+  .int('Lead time must be whole minutes')
+  .min(INTAKE_LEAD_MINUTES_MIN, `Send it at least ${INTAKE_LEAD_MINUTES_MIN} minutes before`)
+  .max(INTAKE_LEAD_MINUTES_MAX, `Send it at most ${INTAKE_LEAD_MINUTES_MAX} minutes before`)
+
+const consentKey = (f: {
+  id?: unknown
+  type?: unknown
+  label?: unknown
+  required?: unknown
+  options?: unknown
+  placeholder?: unknown
+  followUp?: unknown
+}) =>
+  JSON.stringify([f.id, f.type, f.label, f.required === true, f.options, f.placeholder, f.followUp])
+
+const CONSENT_KEY = consentKey(RECORDING_CONSENT_FIELD as unknown as Record<string, unknown>)
+
+/**
+ * F1: an onboarding form must carry the recording-consent question, exactly as
+ * defined. Returns the problem, or null. A clinic can add questions around it
+ * but can't remove or reword it: the consent it records has to mean the same
+ * thing in every clinic.
+ */
+export function consentFieldProblem(fields: unknown): string | null {
+  const list = Array.isArray(fields) ? (fields as Record<string, unknown>[]) : []
+  const field = list.find((f) => f && f.id === RECORDING_CONSENT_FIELD_ID)
+  if (!field) return 'The onboarding form must keep the recording-consent question'
+  if (consentKey(field) !== CONSENT_KEY) return "The recording-consent question can't be changed"
+  return null
+}
+
 export const formTemplateCreateSchema = z
   .object({
     name: z.string().trim().min(1, 'Name is required').max(LIMITS.templateNameMax),
@@ -193,9 +238,20 @@ export const formTemplateCreateSchema = z
     disciplineId: optionalId,
     serviceId: optionalId,
     fields: formFields,
+    /** INTAKE forms belong to a doctor and are made from their own page (/forms/my-intake). */
+    kind: z.enum(['GENERAL', 'ONBOARDING']).optional(),
   })
   .strict()
   .refine(scopeTargets, scopeMessage)
+  .refine((t) => t.kind !== 'ONBOARDING' || t.scope === 'CLINIC', {
+    message: 'The onboarding form applies to the whole clinic',
+    path: ['scope'],
+  })
+  .superRefine((t, ctx) => {
+    if (t.kind !== 'ONBOARDING') return
+    const problem = consentFieldProblem(t.fields)
+    if (problem) ctx.addIssue({ code: 'custom', message: problem, path: ['fields'] })
+  })
 
 export const formTemplateUpdateSchema = z
   .object({
@@ -205,6 +261,20 @@ export const formTemplateUpdateSchema = z
     disciplineId: optionalId,
     serviceId: optionalId,
     fields: formFields.optional(),
+    /** INTAKE only; checked against the stored kind in the service. */
+    leadMinutes: leadMinutesSchema.optional(),
+  })
+  .strict()
+
+/** F1: a doctor edits their own intake form. */
+export const myIntakeUpdateSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Name is required').max(LIMITS.templateNameMax).optional(),
+    description: z.string().max(LIMITS.templateDescriptionMax).optional(),
+    fields: formFields.optional(),
+    leadMinutes: leadMinutesSchema.optional(),
+    /** "Send before visits": off keeps the form but stops the texts. */
+    isActive: z.boolean().optional(),
   })
   .strict()
 
@@ -224,6 +294,31 @@ const answer = z.union([
   z.null(),
   followUpAnswer,
 ])
+
+const answersRecord = z
+  .record(z.string().max(64), answer)
+  .refine((r) => Object.keys(r).length <= LIMITS.templateFieldsMax, 'Too many answers')
+
+/** F1: staff fill in the onboarding form with the patient ("Fill in now"). */
+export const onboardingStaffSubmitSchema = z.object({ responses: answersRecord }).strict()
+
+/** F1: a form link. The token is 64 hex characters; anything else is simply not valid. */
+const linkToken = z.string().trim().min(1).max(128)
+
+export const formLinkTokenSchema = z.object({ token: linkToken }).strict()
+
+export const formLinkSubmitSchema = z
+  .object({ token: linkToken, responses: answersRecord })
+  .strict()
+
+export const formLinkActivateSchema = z
+  .object({
+    token: linkToken,
+    /** Only for a patient whose sign-in address is a walk-in placeholder. */
+    email: z.string().trim().toLowerCase().email('Enter a valid email address').max(254).optional(),
+    password: z.string().min(8, 'Use at least 8 characters').max(128, 'Use at most 128 characters'),
+  })
+  .strict()
 
 export const formResponseSubmitSchema = z
   .object({
@@ -321,3 +416,5 @@ export function assertAnswersMatchTemplate(fieldsJson: unknown, answers: FormAns
 
 export const idParamsSchema = z.object({ id })
 export const patientIdParamsSchema = z.object({ patientId: id })
+export const appointmentIdParamsSchema = z.object({ appointmentId: id })
+export const clinicIdQuerySchema = z.object({ clinicId: id.optional() })

@@ -121,6 +121,8 @@ test('the owner books a new walk-in patient now, collecting at the desk', async 
   await expect(dialog.getByLabel(/Collect payment at the desk/)).toBeChecked()
   await dialog.getByRole('button', { name: 'Book appointment' }).click()
 
+  // The dialog says what happened, and what comes next.
+  await expect(dialog.getByRole('heading', { name: 'Appointment booked' })).toBeVisible()
   // The invite link is shown for copying (works without SMTP).
   await expect(dialog.getByTestId('invite-link')).toBeVisible()
   await expect(dialog.getByLabel('Patient invite link')).toHaveValue(/set-password\?token=/)

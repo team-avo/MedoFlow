@@ -29,6 +29,12 @@ export function LiveSite({
   const cartModal = useCartModal()
   const authModal = useAuthModal()
   const theme = payload.site.settings.theme
+  // The clinic's own site: a patient who signs up here joins this clinic.
+  const { setSiteClinicId } = authModal
+  React.useEffect(() => {
+    setSiteClinicId(payload.site.clinicId)
+    return () => setSiteClinicId(null)
+  }, [setSiteClinicId, payload.site.clinicId])
 
   const actions = React.useMemo<SiteActions>(
     () => ({

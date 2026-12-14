@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '@/contexts/AuthContext'
-import { getClinicAppointments } from '@/lib/patientApi'
+import { contactLabel, getClinicAppointments } from '@/lib/patientApi'
 import {
   AppCard,
   AppCardHeader,
@@ -28,7 +28,7 @@ import { cn } from '@/lib/utils'
 interface PatientSummary {
   id: string
   name: string
-  email: string
+  email: string | null
   appointmentCount: number
   lastAppointment?: string
 }
@@ -78,7 +78,8 @@ export default function PatientsPage() {
         map.set(apt.patient.id, {
           id: apt.patient.id,
           name: apt.patient.name,
-          email: apt.patient.email,
+          // A walk-in's placeholder address tells staff nothing: hide it.
+          email: contactLabel(apt.patient.email),
           appointmentCount: 1,
           lastAppointment: apt.startTime,
         })
@@ -96,7 +97,7 @@ export default function PatientsPage() {
     return patients.filter(
       (p) =>
         p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        p.email.toLowerCase().includes(searchQuery.toLowerCase())
+        (p.email ?? '').toLowerCase().includes(searchQuery.toLowerCase())
     )
   }, [patients, searchQuery])
 
@@ -267,11 +268,15 @@ export default function PatientsPage() {
                         {selectedPatient.name}
                       </h2>
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-slate-400 font-medium text-sm">
-                        <span className="flex min-w-0 items-center gap-1.5">
-                          <Mail className="h-3.5 w-3.5 shrink-0" />
-                          <span className="truncate">{selectedPatient.email}</span>
-                        </span>
-                        <span aria-hidden>·</span>
+                        {selectedPatient.email && (
+                          <>
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              <Mail className="h-3.5 w-3.5 shrink-0" />
+                              <span className="truncate">{selectedPatient.email}</span>
+                            </span>
+                            <span aria-hidden>·</span>
+                          </>
+                        )}
                         <span className="whitespace-nowrap">
                           Patient ID: {selectedPatient.id.slice(-6).toUpperCase()}
                         </span>

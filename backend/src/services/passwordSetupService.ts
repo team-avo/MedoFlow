@@ -73,10 +73,32 @@ export async function redeemPasswordSetupToken(
   await prisma.$transaction([
     prisma.user.update({
       where: { id: record.userId },
-      data: { password: hashedPassword },
+      data: { password: hashedPassword, mustSetPassword: false },
     }),
     prisma.passwordSetupToken.delete({ where: { id: record.id } }),
   ])
 
   return { userId: record.user.id, email: record.user.email }
+}
+
+/**
+ * Who a set-password link is for, so the page can greet them by name before
+ * they choose a password (any role: staff invites and patient invites alike).
+ * Only the name: never the e-mail or role. An unknown or expired token is the
+ * same "Invalid or expired token" the redeem step gives.
+ */
+export async function previewPasswordSetupToken(token: string): Promise<{ name: string }> {
+  const trimmed = token?.trim()
+  const record = trimmed
+    ? await prisma.passwordSetupToken.findUnique({
+        where: { token: trimmed },
+        select: { expiresAt: true, user: { select: { name: true } } },
+      })
+    : null
+  if (!record || new Date() > record.expiresAt) {
+    const err = new Error('Invalid or expired token') as ApiError
+    err.statusCode = 400
+    throw err
+  }
+  return { name: record.user.name }
 }

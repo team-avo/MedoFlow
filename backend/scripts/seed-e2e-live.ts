@@ -11,11 +11,23 @@
  *   DATABASE_URL=<owner url of a dev database> \
  *   npx ts-node --transpile-only scripts/seed-e2e-live.ts
  *
+ * F1: the clinic requires the onboarding form before a consultation (the
+ * default), so the patient's onboarding answers (recording consent Yes) are
+ * seeded, sealed with the app's field keys when FIELD_ENCRYPTION_KEYS is set.
+ * The doctor has their own intake form, 30 minutes before visits.
+ *
  * Prints the created ids and (example.test) emails as JSON.
  */
 import crypto from 'crypto'
 import * as argon2 from 'argon2'
 import { Prisma, PrismaClient } from '@prisma/client'
+import {
+  DEFAULT_INTAKE_LEAD_MINUTES,
+  DEFAULT_ONBOARDING_TEMPLATE,
+  DEFAULT_PROVIDER_INTAKE,
+} from '../src/config/defaultPatientForms'
+import { initFieldEncryption } from '../src/config/fieldKeys'
+import { sealField } from '../src/utils/fieldCrypto'
 
 const PASSWORD = process.env.E2E_LIVE_PASSWORD ?? ''
 if (!PASSWORD) {
@@ -233,8 +245,46 @@ async function main() {
     },
   })
 
+  // F1: onboarding form + the patient's answers; the doctor's intake form.
+  await initFieldEncryption()
+  const onboarding = await db.formTemplate.create({
+    data: {
+      clinicId: clinic.id,
+      name: DEFAULT_ONBOARDING_TEMPLATE.name,
+      description: DEFAULT_ONBOARDING_TEMPLATE.description,
+      scope: 'CLINIC',
+      kind: 'ONBOARDING',
+      fields: DEFAULT_ONBOARDING_TEMPLATE.fields as object[],
+    },
+  })
+  await db.formResponse.create({
+    data: {
+      clinicId: clinic.id,
+      templateId: onboarding.id,
+      patientId: patient.id,
+      responses: sealField('FormResponse', 'responses', 'j', {
+        existingConditions: 'no',
+        recordingConsent: 'yes',
+      }) as string,
+    },
+  })
+  const intake = await db.formTemplate.create({
+    data: {
+      clinicId: clinic.id,
+      name: DEFAULT_PROVIDER_INTAKE.name,
+      description: DEFAULT_PROVIDER_INTAKE.description,
+      scope: 'CLINIC',
+      kind: 'INTAKE',
+      providerId: provider.id,
+      leadMinutes: DEFAULT_INTAKE_LEAD_MINUTES,
+      fields: DEFAULT_PROVIDER_INTAKE.fields as object[],
+    },
+  })
+
   process.stdout.write(
     `${JSON.stringify({
+      onboardingTemplateId: onboarding.id,
+      intakeTemplateId: intake.id,
       clinicId: clinic.id,
       clinicSlug: clinic.slug,
       serviceId: service.id,

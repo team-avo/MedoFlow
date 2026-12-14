@@ -35,3 +35,35 @@ export const followUpBooked = (payload: FollowUpBookedPayload): OutboundMessage 
     body: `Your next appointment at ${payload.clinicName} is ${when}. To change or cancel it: ${payload.link}`,
   }
 }
+
+export interface PreVisitFormPayload {
+  clinicName: string
+  startTime: Date
+  timezone: string
+  /** The patient's own form link. */
+  link: string
+}
+
+/**
+ * F1: the doctor's intake form, sent before a visit. Same rule as above: the
+ * clinic, the time and the link. Not the doctor, not the questions, not the word
+ * "intake" (it reads as clinical on a lock screen).
+ */
+export const preVisitForm = (payload: PreVisitFormPayload): OutboundMessage => {
+  const when = whenLabel(payload.startTime, payload.timezone)
+  return {
+    subject: `A short form from ${payload.clinicName}`,
+    body: `${payload.clinicName} has a short form for you before your appointment on ${when}: ${payload.link}`,
+  }
+}
+
+export interface RegistrationFormPayload {
+  clinicName: string
+  link: string
+}
+
+/** F1: the clinic's one-time registration (onboarding) form. */
+export const registrationForm = (payload: RegistrationFormPayload): OutboundMessage => ({
+  subject: `Your registration form for ${payload.clinicName}`,
+  body: `${payload.clinicName} has asked you to fill in your registration form: ${payload.link}`,
+})

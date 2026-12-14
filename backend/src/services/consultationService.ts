@@ -18,6 +18,8 @@ import { isAiError } from './ai/errors'
 import { parseSpeakerTurns, type SpeakerTurn } from './ai/speakerTurns'
 import * as jaasService from './jaasService'
 import { consultationClosedReason, CONSULTATION_OPEN_STATUSES } from './consultationAccess'
+import * as formService from './formService'
+import type { OnboardingStatus } from './formService'
 
 // ---------------------------------------------------------------------------
 // State machine helpers
@@ -151,6 +153,11 @@ export const createOrGetSession = async (
     )
   }
 
+  // F1: the room stays locked until the patient's onboarding form is done
+  // (when the clinic requires it). Checked before the existing-session branch
+  // on purpose: a video visit's session is created at booking.
+  const onboarding = await formService.assertOnboardingComplete(clinicId, appointment.patientId)
+
   // Check if session already exists
   const existing = await prisma.consultationSession.findFirst({
     where: {
@@ -167,15 +174,23 @@ export const createOrGetSession = async (
     },
   })
   if (existing) {
+    const synced = await syncOnboardingConsent(existing, onboarding, clinicId, performedById)
     if (isJoinTokenExpired(existing.joinTokenExpiresAt)) {
       return rotateJoinToken(existing.id, clinicId)
     }
-    return existing
+    return synced ? { ...existing, ...synced } : existing
   }
 
-  // Create new session: pre-grant consent if the patient opted in while
-  // booking. The appointment carries `aiScribeConsentGrantedAt` when so.
-  const preGrantedAt = appointment.aiScribeConsentGrantedAt ?? null
+  // Create new session: the patient's onboarding answer decides consent when
+  // there is one (F1); otherwise pre-grant if they opted in while booking.
+  // The appointment carries `aiScribeConsentGrantedAt` when so.
+  const bookingGrantedAt = appointment.aiScribeConsentGrantedAt ?? null
+  const preGrantedAt =
+    onboarding.consent === 'no'
+      ? null
+      : onboarding.consent === 'yes'
+        ? (onboarding.completedAt ?? new Date())
+        : bookingGrantedAt
   const session = await prisma.consultationSession.create({
     data: {
       clinicId,
@@ -185,7 +200,12 @@ export const createOrGetSession = async (
       status: ConsultationStatus.READY,
       joinToken: generateJoinToken(),
       joinTokenExpiresAt: getJoinTokenExpiry(),
-      consentStatus: preGrantedAt ? ConsentStatus.GRANTED : ConsentStatus.PENDING,
+      consentStatus:
+        onboarding.consent === 'no'
+          ? ConsentStatus.DECLINED
+          : preGrantedAt
+            ? ConsentStatus.GRANTED
+            : ConsentStatus.PENDING,
       consentGrantedAt: preGrantedAt,
     },
     include: {
@@ -202,10 +222,57 @@ export const createOrGetSession = async (
     entityType: 'ConsultationSession',
     entityId: session.id,
     action: 'CONSULTATION_SESSION_CREATED',
+    ...(onboarding.consent && {
+      newValue: { consentSource: 'ONBOARDING_FORM', consent: onboarding.consent },
+    }),
     performedById,
   })
 
   return session
+}
+
+/**
+ * F1: carry the patient's onboarding answer into a session that already
+ * exists (a video visit's session is made at booking, before the patient may
+ * have filled the form in). Only before recording starts, and only when the
+ * onboarding answer is the newer word: a session still waiting for consent,
+ * or one last changed before the answer was given. So a patient who said No
+ * and then told the front desk Yes is recorded, and a patient who declines in
+ * the room after onboarding is not.
+ * Returns the changed fields, or null when nothing changed.
+ */
+async function syncOnboardingConsent(
+  session: {
+    id: string
+    recordingStatus: RecordingStatus
+    consentStatus: ConsentStatus
+    updatedAt: Date
+  },
+  onboarding: OnboardingStatus,
+  clinicId: string,
+  performedById: string
+): Promise<{ consentStatus: ConsentStatus; consentGrantedAt: Date | null } | null> {
+  if (!onboarding.consent || session.recordingStatus !== RecordingStatus.NOT_STARTED) return null
+  const newer =
+    session.consentStatus === ConsentStatus.PENDING ||
+    (!!onboarding.completedAt && onboarding.completedAt > session.updatedAt)
+  const target = onboarding.consent === 'yes' ? ConsentStatus.GRANTED : ConsentStatus.DECLINED
+  if (!newer || session.consentStatus === target) return null
+  const change = {
+    consentStatus: target,
+    consentGrantedAt: target === ConsentStatus.GRANTED ? new Date() : null,
+  }
+  if (!change) return null
+  await prisma.consultationSession.update({ where: { id: session.id, clinicId }, data: change })
+  await auditService.logAudit({
+    clinicId,
+    entityType: 'ConsultationSession',
+    entityId: session.id,
+    action: change.consentStatus === ConsentStatus.GRANTED ? 'CONSENT_GRANTED' : 'CONSENT_DECLINED',
+    newValue: { source: 'ONBOARDING_FORM' },
+    performedById,
+  })
+  return change
 }
 
 // ---------------------------------------------------------------------------

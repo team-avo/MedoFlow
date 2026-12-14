@@ -11,13 +11,22 @@
  *
  * Only for an APPROVED, active clinic that isn't the seeded "demo" tenant.
  * Idempotent: a second run reports everything as present and adds no rows.
- * Writes no encrypted columns, so it runs on a plain owner PrismaClient.
+ * Runs on a plain owner PrismaClient. Its one encrypted write, the patient's
+ * F1 onboarding answers, is sealed here with the app's own field keys, and is
+ * skipped when none are loaded (the front desk can fill it in instead).
  */
 import crypto from 'crypto'
 import * as argon2 from 'argon2'
 import { DateTime } from 'luxon'
 import type { PrismaClient, Role } from '@prisma/client'
 import { createPasswordSetupToken } from '../src/services/passwordSetupService'
+import {
+  DEFAULT_INTAKE_LEAD_MINUTES,
+  DEFAULT_ONBOARDING_TEMPLATE,
+  DEFAULT_PROVIDER_INTAKE,
+} from '../src/config/defaultPatientForms'
+import { getKeyring, initFieldEncryption } from '../src/config/fieldKeys'
+import { sealField } from '../src/utils/fieldCrypto'
 import {
   DEMO_MEMBERSHIPS,
   DEMO_PACKAGES,
@@ -374,6 +383,71 @@ export async function stockDemoClinic(db: PrismaClient, opts: StockOptions): Pro
   say(
     `Commission rule (${COMMISSION_PERCENT}% of Dr. Chen's ${VISIT_SERVICE}): ${rule ? 'present' : 'added'}`
   )
+
+  // ── F1: the onboarding form, Dr. Chen's intake form, Anika's answers ────
+  const onboarding =
+    (await db.formTemplate.findFirst({
+      where: { clinicId: clinic.id, kind: 'ONBOARDING', isActive: true },
+      select: { id: true },
+    })) ??
+    (await db.formTemplate.create({
+      data: {
+        clinicId: clinic.id,
+        name: DEFAULT_ONBOARDING_TEMPLATE.name,
+        description: DEFAULT_ONBOARDING_TEMPLATE.description,
+        scope: 'CLINIC',
+        kind: 'ONBOARDING',
+        fields: DEFAULT_ONBOARDING_TEMPLATE.fields as object[],
+      },
+      select: { id: true },
+    }))
+  const chenIntake = await db.formTemplate.findFirst({
+    where: { clinicId: clinic.id, kind: 'INTAKE', providerId: chen.id },
+    select: { id: true },
+  })
+  if (!chenIntake) {
+    await db.formTemplate.create({
+      data: {
+        clinicId: clinic.id,
+        name: DEFAULT_PROVIDER_INTAKE.name,
+        description: DEFAULT_PROVIDER_INTAKE.description,
+        scope: 'CLINIC',
+        kind: 'INTAKE',
+        providerId: chen.id,
+        leadMinutes: DEFAULT_INTAKE_LEAD_MINUTES,
+        fields: DEFAULT_PROVIDER_INTAKE.fields as object[],
+      },
+    })
+  }
+  say(
+    `Dr. Chen's intake form (${DEFAULT_INTAKE_LEAD_MINUTES} min before): ${chenIntake ? 'present' : 'added'}`
+  )
+  const answered = await db.formResponse.count({
+    where: { clinicId: clinic.id, patientId: ids.get('patient')!, templateId: onboarding.id },
+  })
+  if (answered) {
+    say("Anika's onboarding form (recording consent Yes): present")
+  } else {
+    if (getKeyring() === null) await initFieldEncryption()
+    if (getKeyring() === null) {
+      say(
+        "Anika's onboarding form: skipped (no field-encryption keys loaded); fill it in at the front desk"
+      )
+    } else {
+      await db.formResponse.create({
+        data: {
+          clinicId: clinic.id,
+          templateId: onboarding.id,
+          patientId: ids.get('patient')!,
+          responses: sealField('FormResponse', 'responses', 'j', {
+            existingConditions: 'no',
+            recordingConsent: 'yes',
+          }) as string,
+        },
+      })
+      say("Anika's onboarding form (recording consent Yes): added")
+    }
+  }
 
   // ── Visits A and B with AI-scribe consent ────────────────────────────────
   const busy = await db.appointment.findMany({

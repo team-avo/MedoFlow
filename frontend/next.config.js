@@ -55,6 +55,17 @@ const nextConfig = {
       },
     ]
   },
+  async headers() {
+    return [
+      // F1: a form link carries a one-time token in its address. Send no
+      // Referer anywhere from that page (the <meta> tag alone comes too late
+      // for requests the page starts while it is still loading).
+      {
+        source: '/forms/open',
+        headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
+      },
+    ]
+  },
 }
 
 module.exports = nextConfig

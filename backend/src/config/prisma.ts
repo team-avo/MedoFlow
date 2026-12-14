@@ -70,6 +70,7 @@ export const CLINIC_SCOPED_MODELS = new Set([
   'ConsultationSession',
   'CustomRole',
   'Discipline',
+  'FormRequest',
   'FormResponse',
   'FormTemplate',
   'GoogleCalendarConnection',

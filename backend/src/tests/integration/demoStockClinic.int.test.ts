@@ -67,18 +67,41 @@ const approve = (tenantId: string) =>
   adminDb.tenant.update({ where: { id: tenantId }, data: { verificationStatus: 'APPROVED' } })
 
 async function clinicCounts(clinicId: string) {
-  const [users, products, packages, memberships, services, providers, appointments, rules] =
-    await Promise.all([
-      adminDb.user.count({ where: { clinicId } }),
-      adminDb.product.count({ where: { clinicId } }),
-      adminDb.package.count({ where: { clinicId } }),
-      adminDb.membership.count({ where: { clinicId } }),
-      adminDb.service.count({ where: { clinicId } }),
-      adminDb.provider.count({ where: { clinicId } }),
-      adminDb.appointment.count({ where: { clinicId } }),
-      adminDb.commissionRule.count({ where: { clinicId } }),
-    ])
-  return { users, products, packages, memberships, services, providers, appointments, rules }
+  const [
+    users,
+    products,
+    packages,
+    memberships,
+    services,
+    providers,
+    appointments,
+    rules,
+    formTemplates,
+    formResponses,
+  ] = await Promise.all([
+    adminDb.user.count({ where: { clinicId } }),
+    adminDb.product.count({ where: { clinicId } }),
+    adminDb.package.count({ where: { clinicId } }),
+    adminDb.membership.count({ where: { clinicId } }),
+    adminDb.service.count({ where: { clinicId } }),
+    adminDb.provider.count({ where: { clinicId } }),
+    adminDb.appointment.count({ where: { clinicId } }),
+    adminDb.commissionRule.count({ where: { clinicId } }),
+    adminDb.formTemplate.count({ where: { clinicId } }),
+    adminDb.formResponse.count({ where: { clinicId } }),
+  ])
+  return {
+    users,
+    products,
+    packages,
+    memberships,
+    services,
+    providers,
+    appointments,
+    rules,
+    formTemplates,
+    formResponses,
+  }
 }
 
 const tokenOf = (link: string | null) => new URL(link!).searchParams.get('token')!
@@ -155,6 +178,28 @@ describe('demo stocking of a live-signed-up clinic', () => {
       appointments: 2,
     })
     expect(c.services).toBeGreaterThanOrEqual(4)
+
+    // F1: the onboarding form, Dr. Chen's intake form, and Anika's onboarding
+    // answers (consent Yes), sealed at rest, so the demo room opens.
+    const forms = await adminDb.formTemplate.findMany({
+      where: { clinicId: clinic.clinicId, kind: { in: ['ONBOARDING', 'INTAKE'] } },
+      select: { kind: true, providerId: true, leadMinutes: true },
+    })
+    expect(forms.map((f) => f.kind).sort()).toEqual(['INTAKE', 'ONBOARDING'])
+    expect(forms.find((f) => f.kind === 'INTAKE')).toMatchObject({ leadMinutes: 30 })
+    expect(forms.find((f) => f.kind === 'INTAKE')!.providerId).not.toBeNull()
+    const patientId = (
+      await adminDb.user.findUniqueOrThrow({
+        where: { email: accountEmail('patient', clinic.label) },
+      })
+    ).id
+    const raw = await adminDb.$queryRaw<{ responses: unknown }[]>`
+      SELECT responses FROM "FormResponse" WHERE "patientId" = ${patientId}`
+    expect(raw).toHaveLength(1)
+    expect(JSON.stringify(raw[0]!.responses)).toMatch(/^"fle:v1:/)
+    expect(first.lines.join('\n')).toMatch(
+      /Anika's onboarding form \(recording consent Yes\): added/
+    )
 
     const products = await adminDb.product.findMany({
       where: { clinicId: clinic.clinicId },

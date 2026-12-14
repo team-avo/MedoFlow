@@ -11,6 +11,10 @@ import {
   formResponseSubmitSchema,
   idParamsSchema,
   patientIdParamsSchema,
+  appointmentIdParamsSchema,
+  clinicIdQuerySchema,
+  myIntakeUpdateSchema,
+  onboardingStaffSubmitSchema,
 } from '../validation/clinicalRecordsSchemas'
 
 const router = Router()
@@ -80,6 +84,64 @@ router.get(
   setClinicFromUser,
   validateRequest({ params: patientIdParamsSchema }),
   formController.getResponsesByPatient
+)
+
+// ── F1: onboarding and per-doctor intake ───────────────────────────────────
+
+/** Who may see the room's onboarding card, fill it in with the patient, or send it. */
+const ONBOARDING_STAFF = [Role.PROVIDER, Role.FRONT_DESK, Role.SUPER_ADMIN] as const
+
+// A doctor's own intake form. SUPER_ADMIN too, for an owner who also sees patients.
+router.get(
+  '/my-intake',
+  authorize(Role.PROVIDER, Role.SUPER_ADMIN),
+  requireClinic,
+  formController.getMyIntake
+)
+router.put(
+  '/my-intake',
+  authorize(Role.PROVIDER, Role.SUPER_ADMIN),
+  requireClinic,
+  validateRequest({ body: myIntakeUpdateSchema }),
+  formController.updateMyIntake
+)
+
+router.post(
+  '/templates/onboarding/default',
+  authorize(Role.SUPER_ADMIN, Role.FRONT_DESK),
+  requireClinic,
+  formController.addDefaultOnboarding
+)
+
+router.get(
+  '/onboarding/me',
+  authorize(Role.PATIENT),
+  validateRequest({ query: clinicIdQuerySchema }),
+  formController.getMyOnboarding
+)
+
+router.get(
+  '/onboarding/appointment/:appointmentId',
+  authorize(...ONBOARDING_STAFF),
+  requireClinic,
+  validateRequest({ params: appointmentIdParamsSchema }),
+  formController.getOnboardingForAppointment
+)
+
+router.post(
+  '/onboarding/patient/:patientId',
+  authorize(...ONBOARDING_STAFF),
+  requireClinic,
+  validateRequest({ params: patientIdParamsSchema, body: onboardingStaffSubmitSchema }),
+  formController.submitOnboardingForPatient
+)
+
+router.post(
+  '/onboarding/patient/:patientId/send',
+  authorize(...ONBOARDING_STAFF),
+  requireClinic,
+  validateRequest({ params: patientIdParamsSchema }),
+  formController.sendOnboardingToPatient
 )
 
 export default router

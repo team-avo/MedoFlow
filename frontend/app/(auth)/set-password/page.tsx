@@ -33,6 +33,27 @@ function SetPasswordForm() {
   const [error, setError] = React.useState<string | null>(null)
   const [success, setSuccess] = React.useState(false)
   const [isSubmitting, setIsSubmitting] = React.useState(false)
+  // Whose account this is, so the page can greet them by name. Only the name
+  // comes back; a link that is no longer valid says so before they type.
+  const [name, setName] = React.useState<string | null>(null)
+  const [linkInvalid, setLinkInvalid] = React.useState(false)
+
+  React.useEffect(() => {
+    if (!token) return
+    let cancelled = false
+    api
+      .post<{ data: { name: string } }>('/auth/set-password/preview', { token })
+      .then(({ data }) => {
+        if (!cancelled) setName(data.data.name || null)
+      })
+      .catch((err: unknown) => {
+        const status = (err as { response?: { status?: number } })?.response?.status
+        if (!cancelled && status === 400) setLinkInvalid(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [token])
 
   const {
     register,
@@ -69,14 +90,15 @@ function SetPasswordForm() {
     }
   }
 
-  if (!token) {
+  if (!token || linkInvalid) {
     return (
       <AppCard className="border border-border shadow-card rounded-2xl bg-card">
         <AppCardHeader>
           <h1 className="text-2xl font-bold tracking-tight text-foreground">Set Password</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Invalid or missing invite link. Please contact your administrator to request a new
-            invite.
+            {linkInvalid
+              ? 'This link is invalid or has expired. Please contact your clinic to request a new one.'
+              : 'Invalid or missing invite link. Please contact your administrator to request a new invite.'}
           </p>
         </AppCardHeader>
         <AppCardContent>
@@ -102,9 +124,14 @@ function SetPasswordForm() {
   return (
     <AppCard className="border border-border shadow-card rounded-2xl bg-card">
       <AppCardHeader>
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">Set your password</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Create a password to access your Medoflow account.
+        <h1 className="text-2xl font-bold tracking-tight text-foreground">
+          {name ? `Hi ${name}, set your password` : 'Set your password'}
+        </h1>
+        <p className="mt-1 text-sm text-muted-foreground" data-testid="set-password-for">
+          {/* The heading already greets them by name. */}
+          {name
+            ? 'Create a password for your Medoflow account.'
+            : 'Create a password to access your Medoflow account.'}
         </p>
       </AppCardHeader>
       <AppCardContent>

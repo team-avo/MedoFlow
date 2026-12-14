@@ -11,6 +11,7 @@ import {
   ArrowRight,
 } from 'lucide-react'
 import { AppCard, AppCardContent } from '@/components/ui-system'
+import { OnboardingBanner } from '@/components/forms/OnboardingBanner'
 
 const TILES = [
   {
@@ -60,6 +61,7 @@ const TILES = [
 export default function AccountOverviewPage() {
   return (
     <div className="space-y-6">
+      <OnboardingBanner />
       <AppCard>
         <AppCardContent className="flex flex-col gap-4 p-6 md:flex-row md:items-center md:justify-between">
           <div>

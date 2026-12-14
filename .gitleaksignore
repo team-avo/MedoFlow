@@ -12,3 +12,8 @@ cb31e497bd7af2c702923a60c83b81cbf2638a84:backend/src/tests/integration/helpers.t
 # Comment in this file and a Part 0 doc line that name the stripe.ts placeholder fallback above.
 b6e7f934759980e38acf2aabf4805e4d4846f038:.gitleaksignore:stripe-access-token:2
 b6e7f934759980e38acf2aabf4805e4d4846f038:development-log-docs/initial-deployment-WALKTHROUGH-AND-VERIFICATION.md:stripe-access-token:85
+# F1 patient forms: synthetic fixture passwords in test files ('Synthetic-*-2026'),
+# made up for the suites and never a credential anywhere.
+b24a1b44a548a60103aaa6f5049c4c1111a7e431:frontend/tests/components/f1PatientForms.test.tsx:generic-api-key:285
+66148c63f24f4d7c11ff0bb83501e7024bcc4e42:backend/src/tests/integration/f1PatientForms.int.test.ts:generic-api-key:689
+66148c63f24f4d7c11ff0bb83501e7024bcc4e42:backend/src/tests/integration/f1PatientForms.int.test.ts:generic-api-key:1121

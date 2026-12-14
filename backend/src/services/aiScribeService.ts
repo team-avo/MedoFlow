@@ -15,6 +15,7 @@ import { clinicScope } from '../config/tenantContext'
 import type { ApiError } from '../types/errors'
 import { AIScribeStatus, ConsentStatus, Prisma } from '@prisma/client'
 import * as visitService from './visitService'
+import * as formService from './formService'
 import * as storageService from './storageService'
 import * as auditService from './auditService'
 import * as rxCartService from './rxCartService'
@@ -51,7 +52,12 @@ const sessionInclude = {
 // Consent (FR-1)
 // ---------------------------------------------------------------------------
 
-export type ConsentSource = 'BOOKING' | 'PATIENT_CONSULTATION' | 'PROVIDER_ATTESTED_VERBAL'
+export type ConsentSource =
+  | 'BOOKING'
+  | 'PATIENT_CONSULTATION'
+  | 'PROVIDER_ATTESTED_VERBAL'
+  /** F1: the recording-consent question on the clinic's onboarding form. */
+  | 'ONBOARDING_FORM'
 
 export interface ConsentState {
   status: 'GRANTED' | 'DECLINED' | 'PENDING'
@@ -59,10 +65,14 @@ export interface ConsentState {
 }
 
 /**
- * Whether this visit may be recorded and sent to the AI. A patient's explicit
- * decline (consultation page) always wins; otherwise consent comes from the
- * booking checkbox, the patient on the consultation page, or the provider's
- * attestation of verbal consent for an in-person visit.
+ * Whether this visit may be recorded and sent to the AI, most explicit first:
+ *  1. the patient's own answer for this visit (consultation page; a decline
+ *     always wins),
+ *  2. the recording-consent question on the onboarding form (F1): No is a
+ *     decline the doctor can't override with an attestation; staff update the
+ *     form if the patient changes their mind,
+ *  3. the booking checkbox,
+ *  4. the provider's attestation of verbal consent for an in-person visit.
  */
 export async function getConsentState(
   session: { id: string; clinicId: string; consentSource: string | null },
@@ -71,7 +81,7 @@ export async function getConsentState(
   const [appointment, consultation] = await Promise.all([
     prisma.appointment.findFirst({
       where: { id: appointmentId, clinicId: session.clinicId },
-      select: { aiScribeConsentGrantedAt: true },
+      select: { aiScribeConsentGrantedAt: true, patientId: true },
     }),
     prisma.consultationSession.findFirst({
       where: { appointmentId, clinicId: session.clinicId },
@@ -84,6 +94,14 @@ export async function getConsentState(
   }
   if (consultation?.consentStatus === ConsentStatus.GRANTED) {
     return { status: 'GRANTED', source: 'PATIENT_CONSULTATION' }
+  }
+  if (appointment) {
+    const onboarding = await formService.getOnboardingStatus(
+      session.clinicId,
+      appointment.patientId
+    )
+    if (onboarding.consent === 'no') return { status: 'DECLINED', source: 'ONBOARDING_FORM' }
+    if (onboarding.consent === 'yes') return { status: 'GRANTED', source: 'ONBOARDING_FORM' }
   }
   if (appointment?.aiScribeConsentGrantedAt) return { status: 'GRANTED', source: 'BOOKING' }
   if (session.consentSource === 'PROVIDER_ATTESTED_VERBAL') {
@@ -151,6 +169,9 @@ export const createSession = async (
   if ((visitRecord as { isFinalized?: boolean }).isFinalized) {
     fail('Visit record is finalized', 400, 'visit_finalized')
   }
+  // F1: the scribe console is a way into recording too, so it has the room's
+  // onboarding check.
+  await formService.assertOnboardingComplete(clinicId, visitRecord!.patientId)
 
   // One open scribe session per visit: reopening the console resumes it.
   const open = await prisma.aIScribeSession.findFirst({

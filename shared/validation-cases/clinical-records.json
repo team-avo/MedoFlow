@@ -348,6 +348,52 @@
             }
           ]
         }
+      },
+      {
+        "case": "F1: onboarding with the consent question",
+        "payload": {
+          "name": "Patient registration",
+          "scope": "CLINIC",
+          "kind": "ONBOARDING",
+          "fields": [
+            {
+              "id": "allergies",
+              "type": "textarea",
+              "label": "Allergies"
+            },
+            {
+              "id": "recordingConsent",
+              "type": "select",
+              "label": "Do you agree to your consultations being recorded so your clinician can write their notes?",
+              "required": true,
+              "options": [
+                {
+                  "value": "yes",
+                  "label": "Yes, I agree"
+                },
+                {
+                  "value": "no",
+                  "label": "No, do not record"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "case": "F1: a general form may say its kind",
+        "payload": {
+          "name": "Intake",
+          "scope": "CLINIC",
+          "kind": "GENERAL",
+          "fields": [
+            {
+              "id": "allergies",
+              "type": "textarea",
+              "label": "Allergies"
+            }
+          ]
+        }
       }
     ],
     "invalid": [
@@ -486,6 +532,157 @@
                 "label": "Which?",
                 "options": []
               }
+            }
+          ]
+        }
+      },
+      {
+        "case": "F1: onboarding without the consent question",
+        "payload": {
+          "name": "Patient registration",
+          "scope": "CLINIC",
+          "kind": "ONBOARDING",
+          "fields": [
+            {
+              "id": "allergies",
+              "type": "textarea",
+              "label": "Allergies"
+            }
+          ]
+        }
+      },
+      {
+        "case": "F1: onboarding with the consent question reworded",
+        "payload": {
+          "name": "Patient registration",
+          "scope": "CLINIC",
+          "kind": "ONBOARDING",
+          "fields": [
+            {
+              "id": "allergies",
+              "type": "textarea",
+              "label": "Allergies"
+            },
+            {
+              "id": "recordingConsent",
+              "type": "select",
+              "label": "May we record you?",
+              "required": true,
+              "options": [
+                {
+                  "value": "yes",
+                  "label": "Yes, I agree"
+                },
+                {
+                  "value": "no",
+                  "label": "No, do not record"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "case": "F1: onboarding with the No option removed",
+        "payload": {
+          "name": "Patient registration",
+          "scope": "CLINIC",
+          "kind": "ONBOARDING",
+          "fields": [
+            {
+              "id": "allergies",
+              "type": "textarea",
+              "label": "Allergies"
+            },
+            {
+              "id": "recordingConsent",
+              "type": "select",
+              "label": "Do you agree to your consultations being recorded so your clinician can write their notes?",
+              "required": true,
+              "options": [
+                {
+                  "value": "yes",
+                  "label": "Yes, I agree"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "case": "F1: onboarding with the consent question optional",
+        "payload": {
+          "name": "Patient registration",
+          "scope": "CLINIC",
+          "kind": "ONBOARDING",
+          "fields": [
+            {
+              "id": "allergies",
+              "type": "textarea",
+              "label": "Allergies"
+            },
+            {
+              "id": "recordingConsent",
+              "type": "select",
+              "label": "Do you agree to your consultations being recorded so your clinician can write their notes?",
+              "required": false,
+              "options": [
+                {
+                  "value": "yes",
+                  "label": "Yes, I agree"
+                },
+                {
+                  "value": "no",
+                  "label": "No, do not record"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "case": "F1: onboarding scoped to a discipline",
+        "payload": {
+          "name": "Patient registration",
+          "scope": "DISCIPLINE",
+          "kind": "ONBOARDING",
+          "fields": [
+            {
+              "id": "allergies",
+              "type": "textarea",
+              "label": "Allergies"
+            },
+            {
+              "id": "recordingConsent",
+              "type": "select",
+              "label": "Do you agree to your consultations being recorded so your clinician can write their notes?",
+              "required": true,
+              "options": [
+                {
+                  "value": "yes",
+                  "label": "Yes, I agree"
+                },
+                {
+                  "value": "no",
+                  "label": "No, do not record"
+                }
+              ]
+            }
+          ],
+          "disciplineId": "disc_1"
+        }
+      },
+      {
+        "case": "F1: an intake form through the general route",
+        "payload": {
+          "name": "Before your visit",
+          "scope": "CLINIC",
+          "kind": "INTAKE",
+          "fields": [
+            {
+              "id": "allergies",
+              "type": "textarea",
+              "label": "Allergies"
             }
           ]
         }

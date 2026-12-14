@@ -43,6 +43,9 @@ function isGatedPath(pathname: string | null): boolean {
 function isClinicSite(pathname: string | null, search: URLSearchParams | null): boolean {
   if (!pathname) return false
   if (pathname.startsWith('/clinic/') || pathname.startsWith('/book/')) return true
+  // F1: a patient's form link and their pre-visit forms are private, focused
+  // pages: no marketing nav, sign-up offers, store or newsletter around them.
+  if (pathname === '/forms/open' || pathname.startsWith('/intake/')) return true
   if (pathname === '/checkout' && search?.get('clinic')) return true
   return false
 }

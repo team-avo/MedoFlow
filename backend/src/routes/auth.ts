@@ -3,7 +3,12 @@ import * as authController from '../controllers/authController'
 import { optionalProtect, protect, withPublicScope } from '../middleware/auth'
 import { validateRequest } from '../middleware/validateRequest'
 import { patientRegistrationSchema } from '../validation/module1Schemas'
-import { authRateLimit, publicApiRateLimit, refreshRateLimit } from '../middleware/rateLimit'
+import {
+  authRateLimit,
+  publicApiRateLimit,
+  publicLookupRateLimit,
+  refreshRateLimit,
+} from '../middleware/rateLimit'
 
 const router = Router()
 
@@ -29,6 +34,13 @@ router.post(
   withPublicScope('auth.set_password'),
   authRateLimit,
   authController.setPassword
+)
+// Greets the person by name on the set-password page (name only).
+router.post(
+  '/set-password/preview',
+  withPublicScope('auth.set_password_preview'),
+  publicLookupRateLimit,
+  authController.previewSetPassword
 )
 router.post(
   '/refresh-token',

@@ -84,6 +84,8 @@ const providerSections: SidebarSection[] = [
   {
     title: 'Settings',
     items: [
+      // F1: the doctor's own form, texted before visits after the first.
+      { href: '/dashboard/provider/intake-form', label: 'Intake form', icon: FileText },
       { href: '/dashboard/settings/integrations', label: 'Integrations', icon: Plug },
       { href: '/dashboard/settings', label: 'Security', icon: Settings },
     ],

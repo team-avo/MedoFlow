@@ -206,6 +206,53 @@ const scopeTargets = (t: {
   (t.scope === 'DISCIPLINE' && !!t.disciplineId) ||
   (t.scope === 'SERVICE' && !!t.serviceId)
 
+// ── F1: form kinds ─────────────────────────────────────────────────────────
+
+export const FORM_KINDS = ['GENERAL', 'ONBOARDING', 'INTAKE'] as const
+export type FormKind = (typeof FORM_KINDS)[number]
+
+export const INTAKE_LEAD_MINUTES_MIN = 15
+export const INTAKE_LEAD_MINUTES_MAX = 120
+export const DEFAULT_INTAKE_LEAD_MINUTES = 30
+
+export const leadMinutesSchema = z
+  .number()
+  .int('Lead time must be whole minutes')
+  .min(INTAKE_LEAD_MINUTES_MIN, `Send it at least ${INTAKE_LEAD_MINUTES_MIN} minutes before`)
+  .max(INTAKE_LEAD_MINUTES_MAX, `Send it at most ${INTAKE_LEAD_MINUTES_MAX} minutes before`)
+
+/**
+ * The onboarding form's locked recording-consent question. Mirror of
+ * backend/src/config/defaultPatientForms.ts; the shared validation cases pin
+ * both copies, so an edit on one side alone fails CI.
+ */
+export const RECORDING_CONSENT_FIELD_ID = 'recordingConsent'
+export const RECORDING_CONSENT_FIELD = {
+  id: RECORDING_CONSENT_FIELD_ID,
+  type: 'select',
+  label:
+    'Do you agree to your consultations being recorded so your clinician can write their notes?',
+  required: true,
+  options: [
+    { value: 'yes', label: 'Yes, I agree' },
+    { value: 'no', label: 'No, do not record' },
+  ],
+} as const
+
+const consentKey = (f: Record<string, unknown>) =>
+  JSON.stringify([f.id, f.type, f.label, f.required === true, f.options, f.placeholder, f.followUp])
+
+const CONSENT_KEY = consentKey(RECORDING_CONSENT_FIELD as unknown as Record<string, unknown>)
+
+/** The onboarding form must keep the consent question exactly as defined. */
+export function consentFieldProblem(fields: unknown): string | null {
+  const list = Array.isArray(fields) ? (fields as Record<string, unknown>[]) : []
+  const field = list.find((f) => f && f.id === RECORDING_CONSENT_FIELD_ID)
+  if (!field) return 'The onboarding form must keep the recording-consent question'
+  if (consentKey(field) !== CONSENT_KEY) return "The recording-consent question can't be changed"
+  return null
+}
+
 export const formTemplateCreatePayloadSchema = z
   .object({
     name: z.string().trim().min(1, 'Name is required').max(LIMITS.templateNameMax),
@@ -214,12 +261,33 @@ export const formTemplateCreatePayloadSchema = z
     disciplineId: optionalId,
     serviceId: optionalId,
     fields: formFields,
+    kind: z.enum(['GENERAL', 'ONBOARDING']).optional(),
   })
   .strict()
   .refine(scopeTargets, {
     message: 'Pick a discipline or service for this scope',
     path: ['scope'],
   })
+  .refine((t) => t.kind !== 'ONBOARDING' || t.scope === 'CLINIC', {
+    message: 'The onboarding form applies to the whole clinic',
+    path: ['scope'],
+  })
+  .superRefine((t, ctx) => {
+    if (t.kind !== 'ONBOARDING') return
+    const problem = consentFieldProblem(t.fields)
+    if (problem) ctx.addIssue({ code: 'custom', message: problem, path: ['fields'] })
+  })
+
+/** F1: what a doctor saves from their own intake-form page. */
+export const myIntakePayloadSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Name is required').max(LIMITS.templateNameMax).optional(),
+    description: z.string().max(LIMITS.templateDescriptionMax).optional(),
+    fields: formFields.optional(),
+    leadMinutes: leadMinutesSchema.optional(),
+    isActive: z.boolean().optional(),
+  })
+  .strict()
 
 // ── Intake form answers ────────────────────────────────────────────────────
 

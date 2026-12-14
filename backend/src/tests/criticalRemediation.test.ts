@@ -200,11 +200,18 @@ test('expired consultation token is rotated when session is reopened', async () 
   const originalAppointmentFindFirst = prisma.appointment.findFirst
   const originalSessionFindFirst = prisma.consultationSession.findFirst
   const originalSessionUpdate = prisma.consultationSession.update
+  const originalClinicFindFirst = prisma.clinic.findFirst
+  const originalResponseFindFirst = prisma.formResponse.findFirst
 
   let rotatedToken: string | null = null
   let rotatedExpiry: Date | null = null
 
   try {
+    // F1: the room's onboarding check reads the clinic setting and the
+    // patient's onboarding answers. Off and none here: this test is about the
+    // join token.
+    ;(prisma.clinic.findFirst as any) = async () => ({ requireOnboardingForm: false })
+    ;(prisma.formResponse.findFirst as any) = async () => null
     ;(prisma.appointment.findFirst as any) = async () => ({
       id: 'appointment-1',
       clinicId: 'clinic-1',
@@ -269,6 +276,8 @@ test('expired consultation token is rotated when session is reopened', async () 
     restore(prisma.appointment, 'findFirst', originalAppointmentFindFirst)
     restore(prisma.consultationSession, 'findFirst', originalSessionFindFirst)
     restore(prisma.consultationSession, 'update', originalSessionUpdate)
+    restore(prisma.clinic, 'findFirst', originalClinicFindFirst)
+    restore(prisma.formResponse, 'findFirst', originalResponseFindFirst)
   }
 })
 

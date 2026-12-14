@@ -63,6 +63,8 @@ export const clinicUpdateSchema = {
     .object({
       name: z.string().trim().min(1, 'Clinic name is required').optional(),
       email: emailSchema.optional(),
+      /** F1: lock the consultation room until the patient's onboarding form is done. */
+      requireOnboardingForm: z.boolean().optional(),
     })
     .refine((value) => Object.keys(value).length > 0, {
       message: 'At least one field must be provided',

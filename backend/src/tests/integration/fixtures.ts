@@ -38,7 +38,19 @@ const day = (offsetDays: number, hourUtc: number) => {
   return d
 }
 
-export async function createClinicFixture(label: string): Promise<ClinicFixture> {
+export interface ClinicFixtureOptions {
+  /**
+   * F1: lock the consultation room until the patient's onboarding form is
+   * done. Off by default here so the suites written before F1 keep testing
+   * what they test; the F1 suite switches it on. (A real clinic has it on.)
+   */
+  requireOnboarding?: boolean
+}
+
+export async function createClinicFixture(
+  label: string,
+  options: ClinicFixtureOptions = {}
+): Promise<ClinicFixture> {
   const suffix = `${label}-${crypto.randomBytes(4).toString('hex')}`.toLowerCase()
   const email = (role: string) => `${role}.${suffix}@example.test`
   const password = await hashPassword()
@@ -53,6 +65,7 @@ export async function createClinicFixture(label: string): Promise<ClinicFixture>
       name: `Clinic ${suffix}`,
       email: email('clinic'),
       slug: `c-${suffix}`,
+      requireOnboardingForm: options.requireOnboarding ?? false,
     },
   })
   const location = await adminDb.location.create({
