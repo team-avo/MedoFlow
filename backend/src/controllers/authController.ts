@@ -765,6 +765,18 @@ export const setPassword = asyncHandler(
   }
 )
 
+/** POST /auth/set-password/preview: the name of the person a set-password link is for. */
+export const previewSetPassword = asyncHandler(
+  async (req: Request, res: Response, _next: NextFunction): Promise<void> => {
+    const { token } = (req.body ?? {}) as { token?: unknown }
+    if (typeof token !== 'string' || token.length > 128) {
+      throw httpError('Invalid or expired token', 400)
+    }
+    const { name } = await passwordSetupService.previewPasswordSetupToken(token)
+    successResponse(res, 200, 'Set-password link', { name })
+  }
+)
+
 /** POST /auth/change-password: signed-in password change; signs out other sessions. */
 export const changePassword = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   if (!req.user) throw httpError('Authentication required', 401)
