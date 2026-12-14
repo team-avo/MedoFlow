@@ -378,6 +378,8 @@ To run the live browser check yourself, see the header of `frontend/e2e/live-pat
 - **Pre-existing, from C3, still open:** `/visits/clinic` is shadowed by `/visits/:id`, and SOAP-note writes are not schema-validated.
 - **No real SMS was sent.** Nothing is configured locally; every live message went to the log channel, which logs the subject only.
 
+- **A patient link can carry database credentials when `FRONTEND_URL` is unset.** Seven services build their links as `FRONTEND_URL || APP_URL || 'http://localhost:3000'`: forms (F1), follow-ups, checkout, clinic applications, patient invites and provider reminders. `APP_URL` is a name the CI job already uses for the **Postgres connection string**, so with `FRONTEND_URL` unset the link became `postgresql://medoflow_app:<password>@localhost:5432/medoflow_ci/forms/open?t=...` and that went into the patient's message (§15). Production sets `FRONTEND_URL`, and `envValidation` checks its **format** but does **not require** it, so the fallback is reachable. CI is pinned and F1's messages are now guarded (§15), but **the fallback itself is unchanged in all seven services**: that is a one-line fix each and deserves its own change, with the owner's call on whether `APP_URL` should remain a fallback at all.
+
 Found by the manual round (§13) and **not fixed, by the owner's decision**:
 
 - **Gap A: staff can't correct a "No" in the UI.** `OnboardingFillDialog` is reached only from the new-appointment dialog and the room's gate card, and the gate card shows only while onboarding is incomplete. A "No" completes it, so the way to re-fill disappears. The API (`POST /forms/onboarding/patient/:id`) works, and is what the integration test calls, which is why no test caught this. Until a re-fill entry point exists (the Patients page or the room's rail), §11 step 13 is done through the API.
@@ -615,3 +617,37 @@ NEXT_PUBLIC_DISPLAY_TIMEZONE=UTC pnpm exec playwright test
 The live suite was not re-run after the merge: it needs a seeded stack, and the merge changed none of the paths it drives. It stands at the §4.5 result.
 
 **A note on the integration database, worth copying.** Creating it with a blanket `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES TO medoflow_app` makes two suites fail: `AuditLog` and `ClinicAgreement` are **append-only**, and the migrations deliberately `REVOKE UPDATE, DELETE, TRUNCATE` on them. The blanket grant hands those rights back and the append-only tests correctly object. Create the database and run `prisma migrate deploy`, and nothing else: the migrations grant exactly what the app role should have.
+
+---
+
+## 15. What CI caught that nothing local did (2026-12-14)
+
+The branch was pushed and [PR #35](https://github.com/team-avo/MedoFlow/pull/35) opened with every local gate green. **The backend quality gate failed**, on two F1 tests, and it was right to.
+
+```
+Expected: "Clinic f1-... has asked you to fill in your registration form: http://localhost:3000/forms/open?t=..."
+Received: "Clinic f1-... has asked you to fill in your registration form: ***localhost:5432/medoflow_ci/forms/open?t=..."
+```
+
+GitHub masked the `***`. Reproduced locally with the same environment, it reads in full:
+
+```
+Clinic f1-2b22acc6 has asked you to fill in your registration form:
+postgresql://medoflow_app:ci_app_password@localhost:5432/medoflow_ci/forms/open?t=496b611b...
+```
+
+**The patient's text message carried the database user and password.**
+
+**Why.** `formRequestService.frontendUrl()` reads `FRONTEND_URL || APP_URL || 'http://localhost:3000'`, copied from the six services that already did it that way. The backend CI job sets `APP_URL` to the Postgres URL for the integration database (`deploy.yml` line 90) and sets no `FRONTEND_URL`, so the fallback resolved to the connection string. Nothing local reproduced it because a developer machine has neither variable, so the `localhost:3000` default held.
+
+**It is not only a test problem.** Production sets `FRONTEND_URL`, and `envValidation` checks its format, but nothing **requires** it. An environment with `FRONTEND_URL` missing and an `APP_URL` holding a database URL would send credentials to patients by SMS. That reaches six other link types besides F1's; see §9.
+
+**Fixed here:**
+
+1. **CI pins `FRONTEND_URL=http://localhost:3000`** on the integration step, with the reason written beside it. That makes links deterministic for every service in CI, not only F1's.
+2. **The two tests derive the expected origin** the same way the service does, instead of assuming `localhost:3000`, so they assert the message's wording rather than the runner's environment.
+3. **A new `expectSafeLink()` guard** on both message assertions: the body must hold an `http(s)` link, must not contain `postgres`, and must carry no credentials before the token. Run against the broken environment it fails; that is the assertion that would have caught this before CI did.
+
+**Left alone, deliberately:** the `FRONTEND_URL || APP_URL` fallback in all seven services. It is pre-existing, it reaches well beyond F1, and whether `APP_URL` should be a fallback at all is the owner's call. It is in §9 as a known limit with the evidence above.
+
+**The lesson worth keeping:** every local gate passed because a developer machine happens to have neither variable set. CI had one of them set to something that was never a web address, and the fallback took it without question. A fallback chain that accepts any string will eventually be handed the wrong one.
