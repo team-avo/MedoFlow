@@ -127,6 +127,30 @@ const openRoom = (appointmentId: string, token = t.doc) =>
 const fillOnboarding = (patientId: string, responses: object, token = t.front) =>
   api(server.url, `/forms/onboarding/patient/${patientId}`, { token, body: { responses } })
 
+/**
+ * Where a form link points. The services read FRONTEND_URL, falling back to
+ * APP_URL and then to localhost, so the expected origin is read the same way
+ * rather than assumed: on CI APP_URL is the database URL.
+ */
+const FORMS_ORIGIN = (
+  process.env.FRONTEND_URL ||
+  process.env.APP_URL ||
+  'http://localhost:3000'
+).replace(/\/$/, '')
+
+/**
+ * A link in a patient's message must be a plain web address. Nothing else
+ * belongs in it, least of all credentials: when FRONTEND_URL is unset the
+ * services fall back to APP_URL, and if that holds a database URL the
+ * message would carry its user and password to the patient's phone.
+ */
+const expectSafeLink = (body: string) => {
+  const url = body.match(/https?:\/\/\S+/)?.[0]
+  expect(url, `no http(s) link in: ${body}`).toBeTruthy()
+  expect(body).not.toContain('postgres')
+  expect(body.slice(0, body.indexOf('?t='))).not.toContain('@')
+}
+
 const tokenFrom = (body: string) => {
   const m = body.match(/\/forms\/open\?t=([0-9a-f]{64})/)
   if (!m) throw new Error('no form link in the message')
@@ -716,8 +740,9 @@ describe('F1 "Send to patient" and the form link', () => {
     link = tokenFrom(message.body)
     const clinic = await adminDb.clinic.findUniqueOrThrow({ where: { id: A.clinicId } })
     expect(message.body).toBe(
-      `${clinic.name} has asked you to fill in your registration form: http://localhost:3000/forms/open?t=${link}`
+      `${clinic.name} has asked you to fill in your registration form: ${FORMS_ORIGIN}/forms/open?t=${link}`
     )
+    expectSafeLink(message.body)
     expect(JSON.stringify(message)).not.toContain('Walkin')
 
     const row = await adminDb.formRequest.findFirstOrThrow({ where: { patientId: walkInId } })
@@ -980,7 +1005,8 @@ describe("F1 the doctor's intake form, sent before visits after the first", () =
     expect(
       message.body.startsWith(`${clinic.name} has a short form for you before your appointment on `)
     ).toBe(true)
-    expect(message.body.endsWith(`: http://localhost:3000/forms/open?t=${token}`)).toBe(true)
+    expect(message.body.endsWith(`: ${FORMS_ORIGIN}/forms/open?t=${token}`)).toBe(true)
+    expectSafeLink(message.body)
     const h = appt.startTime.getUTCHours()
     const twelve = `${((h + 11) % 12) + 1}:00 ${h < 12 ? 'AM' : 'PM'}`
     expect(message.body).toContain(twelve)

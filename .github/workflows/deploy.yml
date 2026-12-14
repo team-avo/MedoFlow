@@ -125,6 +125,11 @@ jobs:
         env:
           INTEGRATION_DATABASE_URL: ${{ env.APP_URL }}
           INTEGRATION_ADMIN_DATABASE_URL: ${{ env.OWNER_URL }}
+          # Patient links (forms, follow-ups, invites, checkout) are built from
+          # FRONTEND_URL. Without it the services fall back to APP_URL, which
+          # in this job is the Postgres URL above, so a link would carry the
+          # database credentials. Pin it to the local default.
+          FRONTEND_URL: http://localhost:3000
         run: pnpm run test:integration:coverage
       - name: Dependency audit, no high/critical in backend production deps
         # Frontend advisories are tracked under F0.1; accepted, dated exceptions
