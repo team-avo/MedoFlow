@@ -255,6 +255,12 @@ function FormLink() {
     if (ready) void openForm()
   }, [ready, openForm])
 
+  // Each stage starts at the top: after a long form, "Thank you" would
+  // otherwise sit above the fold.
+  React.useEffect(() => {
+    window.scrollTo({ top: 0 })
+  }, [stage.name])
+
   if (stage.name === 'loading' || (preview && isLoading)) return <LoadingSkeleton />
 
   if (stage.name === 'bad-link')
@@ -346,7 +352,15 @@ function FormLink() {
       return (
         <Panel title="Please sign out first">
           <p>This link sets up a new patient account. Sign out, then open the link again.</p>
-          <AppButton className="mt-4" variant="outline" onClick={() => logout('user')}>
+          <AppButton
+            className="mt-4"
+            variant="outline"
+            onClick={async () => {
+              // Back to this link, not the home page: it is what they open next.
+              await logout('user')
+              router.replace(here)
+            }}
+          >
             Sign out
           </AppButton>
         </Panel>

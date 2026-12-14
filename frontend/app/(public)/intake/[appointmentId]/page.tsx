@@ -4,11 +4,15 @@ import React, { useState, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { useQuery } from '@tanstack/react-query'
 import Link from 'next/link'
+import { CheckCircle2 } from 'lucide-react'
 import { getAppointmentById } from '@/lib/patientApi'
 import { getTemplatesForAppointment } from '@/lib/formsApi'
 import { DynamicFormRenderer } from '@/components/forms/DynamicFormRenderer'
 import { useAuth } from '@/contexts/AuthContext'
 import { Card, CardContent } from '@/components/ui/Card'
+
+/** The patient's own list (the staff console would bounce them to /account). */
+const MY_APPOINTMENTS = '/account/appointments'
 
 export default function IntakePage() {
   const params = useParams()
@@ -17,6 +21,7 @@ export default function IntakePage() {
   const appointmentId = params.appointmentId as string
 
   const [currentFormIndex, setCurrentFormIndex] = useState(0)
+  const [done, setDone] = useState(false)
 
   const {
     data: appointment,
@@ -41,16 +46,16 @@ export default function IntakePage() {
   const isLastForm = currentFormIndex >= totalForms - 1
 
   const handleFormComplete = () => {
-    if (isLastForm) {
-      router.push('/dashboard/appointments')
-    } else {
-      setCurrentFormIndex((i) => i + 1)
-    }
+    // The patient's own appointments, not the staff console; and a clear
+    // "thank you" rather than a silent redirect.
+    if (isLastForm) setDone(true)
+    else setCurrentFormIndex((i) => i + 1)
+    window.scrollTo({ top: 0 })
   }
 
   useEffect(() => {
     if (!isLoading && appointment && !hasForms) {
-      router.replace('/dashboard/appointments')
+      router.replace(MY_APPOINTMENTS)
     }
   }, [isLoading, appointment, hasForms, router])
 
@@ -83,10 +88,29 @@ export default function IntakePage() {
           Unable to load appointment. It may be unavailable.
         </div>
         <Link
-          href="/dashboard/appointments"
+          href={MY_APPOINTMENTS}
           className="mt-4 inline-block text-sm text-primary-600 hover:text-primary-700"
         >
           ← Back to appointments
+        </Link>
+      </div>
+    )
+  }
+
+  if (done) {
+    return (
+      <div className="mx-auto max-w-md px-4 py-16 text-center" data-testid="intake-done">
+        <CheckCircle2 className="mx-auto mb-3 h-8 w-8 text-emerald-600" aria-hidden />
+        <h1 className="text-xl font-semibold text-slate-900">Thank you</h1>
+        <p className="mt-3 text-sm text-slate-600">
+          Your answers are with {appointment.clinic?.name ?? 'the clinic'}. See you at your
+          appointment.
+        </p>
+        <Link
+          href={MY_APPOINTMENTS}
+          className="mt-6 inline-block text-sm font-medium text-primary-600 hover:text-primary-700"
+        >
+          Go to my appointments
         </Link>
       </div>
     )
@@ -102,6 +126,9 @@ export default function IntakePage() {
 
   return (
     <div className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-2xl flex-col px-4 py-10 sm:px-6">
+      {appointment.clinic?.name && (
+        <p className="mb-2 text-center text-sm text-slate-600">{appointment.clinic.name}</p>
+      )}
       {totalForms > 1 && (
         <p className="mb-6 text-center text-sm font-medium text-gray-500">
           Form {currentFormIndex + 1} of {totalForms}
@@ -118,8 +145,8 @@ export default function IntakePage() {
         )}
       </div>
       <div className="mt-6 text-center">
-        <Link href="/dashboard/appointments" className="text-sm text-gray-500 hover:text-gray-700">
-          Skip and go to appointments
+        <Link href={MY_APPOINTMENTS} className="text-sm text-gray-500 hover:text-gray-700">
+          Skip and go to my appointments
         </Link>
       </div>
     </div>
