@@ -25,8 +25,12 @@ export default defineConfig({
   testDir: './e2e',
   timeout: 60_000,
   expect: { timeout: 10_000 },
+  // Kept false on purpose: several specs build state across the tests in one
+  // file (the scheduling and site mocks), so tests within a file stay in order.
+  // Different files, though, share nothing but the read-only server, so they
+  // run side by side: that is wall-clock (and billed CI minutes) for free.
   fullyParallel: false,
-  workers: 1,
+  workers: process.env.CI ? 4 : '50%',
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
