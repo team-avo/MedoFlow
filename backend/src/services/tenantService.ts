@@ -1,4 +1,4 @@
-import { ensureDefaultIntakeTemplate } from './formService'
+import { ensureOnboardingTemplate } from './formService'
 import * as argon2 from 'argon2'
 import type { TenantPlan } from '@prisma/client'
 import prisma from '../config/prisma'
@@ -218,12 +218,15 @@ export async function provisionTenant(data: SignupData) {
     performedById: result.user.id,
   })
 
-  // CTO-21: every clinic starts with the default patient intake form. Best
-  // effort: a failure here must never block a sign-up.
+  // F1: every clinic starts with the default onboarding form (the CTO-21
+  // health history plus the recording-consent question). It replaces the
+  // general "Patient intake" form new clinics used to get, so a new patient
+  // is not asked the same questions twice. Best effort: a failure here must
+  // never block a sign-up (the form is also created the first time it's needed).
   try {
-    await ensureDefaultIntakeTemplate(result.clinic.id, result.user.id)
+    await ensureOnboardingTemplate(result.clinic.id, result.user.id)
   } catch (err) {
-    console.warn('[signup] default intake form not created:', (err as Error).message)
+    console.warn('[signup] default onboarding form not created:', (err as Error).message)
   }
 
   return result

@@ -21,6 +21,8 @@ export interface UpdateClinicData {
   name?: string
   email?: string
   subscriptionPlan?: string
+  /** F1: require the onboarding form before a consultation. */
+  requireOnboardingForm?: boolean
 }
 
 export interface UpsertLaunchLocationData {
@@ -242,10 +244,18 @@ export const updateClinic = async (
       ...(data.subscriptionPlan !== undefined && {
         subscriptionPlan: data.subscriptionPlan,
       }),
+      ...(data.requireOnboardingForm !== undefined && {
+        requireOnboardingForm: data.requireOnboardingForm,
+      }),
     },
   })
 
-  const auditFields: Array<keyof UpdateClinicData> = ['name', 'email', 'subscriptionPlan']
+  const auditFields: Array<keyof UpdateClinicData> = [
+    'name',
+    'email',
+    'subscriptionPlan',
+    'requireOnboardingForm',
+  ]
   for (const field of auditFields) {
     if (data[field] !== undefined && clinic[field] !== updated[field]) {
       await auditService.logAudit({
@@ -254,8 +264,8 @@ export const updateClinic = async (
         entityId: clinicId,
         action: 'UPDATE',
         fieldChanged: field,
-        oldValue: clinic[field] as string | null,
-        newValue: updated[field] as string | null,
+        oldValue: clinic[field] as string | boolean | null,
+        newValue: updated[field] as string | boolean | null,
         performedById,
       })
     }

@@ -23,6 +23,7 @@ import staffRoutes from './staff'
 import notificationRoutes from './notifications'
 import checkoutLinkRoutes from './checkoutLinks'
 import appointmentLinkRoutes from './appointmentLinks'
+import formLinkRoutes from './formLinks'
 import consultationRoutes, { appointmentConsultationRouter } from './consultations'
 
 import productRoutes from './products'
@@ -79,6 +80,7 @@ router.use('/consultations', consultationRoutes)
 router.use('/notifications', notificationRoutes)
 router.use('/checkout-links', checkoutLinkRoutes)
 router.use('/appointment-links', appointmentLinkRoutes)
+router.use('/form-links', formLinkRoutes)
 router.use('/products', productRoutes)
 router.use('/store-connections', storeConnectionRoutes)
 router.use('/catalog-imports', catalogImportRoutes)

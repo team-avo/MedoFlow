@@ -6,6 +6,7 @@ import * as breakGlassService from '../services/breakGlassService'
 import * as fileService from '../services/fileService'
 import { purgeExpiredAuditLogs } from '../services/auditService'
 import { sendStartingSoonReminders } from '../services/providerReminderService'
+import { sendPreVisitIntakes } from '../services/preVisitIntakeService'
 import { syncClinicGroups } from '../services/usageAnalytics/usageAnalytics'
 import { logError } from '../utils/errorLogger'
 import { withTenantBypass } from '../config/tenantContext'
@@ -62,6 +63,18 @@ export const startCronJobs = (): void => {
         if (created > 0) process.stderr.write(`[Cron] Starting-soon reminders: ${created}.\n`)
       } catch (err) {
         logError(err, { job: 'starting-soon-reminders' })
+      }
+    })
+  }, MINUTE_MS)
+
+  // F1: each doctor's intake form, texted to returning patients before a visit.
+  setInterval(() => {
+    void withTenantBypass('cron:pre-visit-intake', async () => {
+      try {
+        const sent = await sendPreVisitIntakes()
+        if (sent > 0) process.stderr.write(`[Cron] Pre-visit forms sent: ${sent}.\n`)
+      } catch (err) {
+        logError(err, { job: 'pre-visit-intake' })
       }
     })
   }, MINUTE_MS)
