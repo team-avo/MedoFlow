@@ -50,7 +50,7 @@ Also asked for while building: **the set-password page names the person it is fo
 **Universal standard:**
 
 - Backend: typecheck clean (`src` + `tsconfig.test.json`), lint zero-warnings, **864 unit tests green**, **509 integration tests green** (2 benchmark files skipped), synthetic-fixture check, em-dash check and dependency audit clean.
-- Frontend: typecheck clean, lint zero-warnings, em-dash check and audit clean, **779 unit/component tests green** with coverage, `next build` green, **124 e2e tests green** (16 skipped: the opt-in live suites).
+- Frontend: typecheck clean, lint zero-warnings, em-dash check and audit clean, **783 unit/component tests green** with coverage, `next build` green, **125 e2e tests green** (22 skipped: the opt-in live suites, this branch's included).
 - **Live, with no mocks:** the real API (Postgres as `medoflow_app`, row-level security enforced, field encryption on) and the real frontend built against it, driven in Chromium. §4.5 and §4.6.
 - **Still open:** peer review and merge, and the owner steps in §10.
 
@@ -78,11 +78,13 @@ Found and **not** fixed here (pre-existing, recorded in §9):
 - F2's `/appointments/manage?t=` page very likely has the same `Referer` leak as problem 2 (it uses the same pattern). Not touched: it isn't F1's code, and it belongs in its own change with its own test.
 - `set-password` accepts a 6-character password; the new form-link account set-up asks for 8.
 
+A full manual test round after this log was first written found more: three gaps and eleven UI defects. They, the fixes and the re-verification are in **§13**.
+
 ---
 
 ## 3. What changed (files)
 
-60 files, +6331 / −503, in 12 commits (6 backend, 6 frontend), then one more commit adding the opt-in live spec and this log. Nothing pushed.
+**72 files, +7357 / −543, in 20 commits.** Twelve built F1 (6 backend, 6 frontend), one added the opt-in live spec and this log, and seven came from the manual test round (§13). Nothing pushed.
 
 ```
 72133f2 feat(db): add F1 form kinds, the onboarding setting and form requests
@@ -142,7 +144,12 @@ b24a1b4 test(forms): component and browser tests for patient forms
 
 The patient's own join-by-token video link is **not** gated: the doctor can't get in, so there is no visit to join (§9).
 
-**Consent.** `aiScribeService.getConsentState` has a new source, `ONBOARDING_FORM`. When the room opens, a PENDING session takes its consent from the onboarding answer (Yes → GRANTED, No → DECLINED), audited `CONSENT_GRANTED` / `CONSENT_DECLINED` with `source: 'ONBOARDING_FORM'`. **A decline always wins**: a No in the form can't be attested over in the room, and a decline the patient gives in the room after a Yes still stands. Staff change the answer by filling the form again; the latest answer counts.
+**Consent.** `aiScribeService.getConsentState` has a new source, `ONBOARDING_FORM`. When the room opens, a session takes its consent from the onboarding answer (Yes → GRANTED, No → DECLINED). Where that provenance is audited depends on timing:
+
+- **The form was answered before any session existed** (the usual case): the session is created with the consent already set, and the provenance is on `CONSULTATION_SESSION_CREATED` `{"consent":"yes","consentSource":"ONBOARDING_FORM"}`.
+- **An existing PENDING session is updated**: audited `CONSENT_GRANTED` / `CONSENT_DECLINED` with `source: 'ONBOARDING_FORM'`.
+
+Either way it is recorded. (Corrected after the manual round, §13: the first version of this paragraph named only the second case.) **A decline always wins**: a No in the form can't be attested over in the room, and a decline the patient gives in the room after a Yes still stands. Staff change the answer by filling the form again; the latest answer counts.
 
 ### 3.4 Backend — set-password preview
 
@@ -194,11 +201,11 @@ rm -rf .next/types && pnpm typecheck     # clean
 pnpm lint                                # 0 warnings
 node ../scripts/check-no-em-dash.js frontend         # ok
 pnpm test:coverage
-#        Tests  779 passed (779)
+#        Tests  783 passed (783)        (779 before the manual round, §13)
 node scripts/audit-frontend.js           # ok
 NEXT_PUBLIC_DISPLAY_TIMEZONE=UTC pnpm build          # ok
 E2E_SKIP_BUILD=1 NEXT_PUBLIC_DISPLAY_TIMEZONE=UTC pnpm exec playwright test
-#   124 passed, 16 skipped (11.1m)        exit 0
+#   125 passed, 22 skipped (10.8m)        exit 0
 ```
 
 ### 4.2 New tests
@@ -228,7 +235,9 @@ No pre-existing assertion was weakened.
 
 ### 4.4 Playwright, mocked
 
-The whole suite, mocked API, one worker: **124 passed, 16 skipped, in 11.1 minutes, exit 0.** The 16 skipped are the older opt-in live specs (`live-fresh-clinic` 6, `live-site` 4, `live-records`, `live-rx-cart` and `live-scribe` 2 each), which need a running stack. Every spec that passed before this branch still passes, alongside the new `patient-forms.spec.ts` (6).
+The whole suite, mocked API, one worker: **125 passed, 22 skipped, in 10.8 minutes, exit 0** (after the manual round, §13; it was 124 passed before, with the new scribe-console test added).
+
+The 22 skipped are the opt-in live specs, which need a running stack: the older ones (`live-fresh-clinic` 6, `live-site` 4, `live-records`, `live-rx-cart` and `live-scribe` 2 each) plus this branch's `live-patient-forms` (6). An earlier count of "16 skipped" was taken before the live F1 spec existed. Every spec that passed before this branch still passes, alongside `patient-forms.spec.ts` (7).
 
 Before the `Referer` fix the four specs nearest this change ran 16 of 17. The one failure was the no-referrer check in `patient-forms.spec.ts` (§2 problem 2). After the header was added, that spec ran 6 of 6, and then the full suite ran as above.
 
@@ -368,6 +377,19 @@ To run the live browser check yourself, see the header of `frontend/e2e/live-pat
 - **Pre-existing, from C3, still open:** `/visits/clinic` is shadowed by `/visits/:id`, and SOAP-note writes are not schema-validated.
 - **No real SMS was sent.** Nothing is configured locally; every live message went to the log channel, which logs the subject only.
 
+Found by the manual round (§13) and **not fixed, by the owner's decision**:
+
+- **Gap A: staff can't correct a "No" in the UI.** `OnboardingFillDialog` is reached only from the new-appointment dialog and the room's gate card, and the gate card shows only while onboarding is incomplete. A "No" completes it, so the way to re-fill disappears. The API (`POST /forms/onboarding/patient/:id`) works, and is what the integration test calls, which is why no test caught this. Until a re-fill entry point exists (the Patients page or the room's rail), §11 step 13 is done through the API.
+- **Gap B: "Demo: simulate conversation" ignores a declined consent.** `aiScribeService.simulateSession` checks only `isScribeDemoEnabled()` and the session status, so the demo drafts a SOAP note next to "Consent DECLINED". Demo-only (off in production unless `AI_SCRIBE_DEMO_ENABLED=true`), but it is the button a demo presses. The fix is a `getConsentState` check returning 403 `consent_declined`, as `uploadAudio` does.
+- **Gap C: the portal banner says "Clinic scope required"** for a patient with no `PatientClinicMembership`: `GET /forms/onboarding/me` answers 400 and the page prints the raw message. The default seed's patient has no membership, so the banner can't be shown on the seed.
+
+Also found, and not F1's:
+
+- **Pre-existing from F2/F3, already fixed on `f2-f3-final-fixes`:** the room header shows browser-local time, and "AI Scribe / Ready to record" contradicts a "Draft Ready" badge. They resolve on merge.
+- **Inviting a staff member needs a custom role first** ("No roles created yet"). Pre-existing; §11 step 19 now invites a provider.
+- **The integration suite is order- and state-sensitive.** The tester's first run had 10 failures from app env leaking into the test process, and the second had 6 from rows left by the first; a clean run on a fresh database is green. Run it on a fresh DB with a clean env.
+- **`frontend/next-env.d.ts` is rewritten** by `next dev` and `next build` (quote style) and is not git-ignored, so it always shows as modified. Restore it before committing.
+
 ---
 
 ## 10. After deployment (owner steps)
@@ -387,7 +409,7 @@ To run the live browser check yourself, see the header of `frontend/e2e/live-pat
 
 ## 11. Manual test guide
 
-Local stack, seeded accounts. A freshly seeded clinic's owner may be bounced to `/practice` until the practice application is done (F2 log §11 note).
+Local stack, seeded accounts. A freshly seeded clinic's owner may be bounced to `/practice` until the practice application is done (F2 log §11 note). `npx prisma db seed` now creates the clinic's onboarding form (§13); on a database seeded before that, press **Add the onboarding form** in Settings → Forms first.
 
 ### The clinic's onboarding form
 
@@ -400,7 +422,7 @@ Local stack, seeded accounts. A freshly seeded clinic's owner may be bounced to 
 4. As the front desk, **New appointment → Add new patient**, name and a `+1555…` phone only. Book them for a few minutes from now. The dialog then offers **Fill in now** and **Send to patient**. Press **Later**.
 5. As the doctor, open that visit and **Enter Consultation Room**. You see **Onboarding form not completed**, with **Send to patient** and **Fill in now**, instead of the room.
 6. Press **Send to patient**. Locally nothing is set up to send, so the card shows the link and says nothing was sent. Copy it.
-7. Try the scribe console for the same patient: it refuses for the same reason.
+7. Open the visit page: an amber note under **Enter Consultation Room** says the room will ask for the onboarding form. Open the scribe console for the same visit (`/dashboard/provider/visits/<visit id>/scribe`): it shows the same **Onboarding form not completed** card in place of **Start documentation session**.
 
 ### The walk-in's link
 
@@ -412,7 +434,7 @@ Local stack, seeded accounts. A freshly seeded clinic's owner may be bounced to 
 ### The No case
 
 12. Repeat 4–9 with another walk-in, answering **No**. The room **opens**, but recording is refused: consent is **declined**, and it can't be attested over in the room.
-13. As the front desk, **Fill in now** for that patient again with **Yes**. The room now has consent: the later answer wins.
+13. Change that patient's answer to **Yes**. There is **no UI for this yet** (§9 gap A): send `POST /api/v1/forms/onboarding/patient/<patient id>` as the front desk, with `{"responses": {"recordingConsent": "yes", ...}}`. The room now has consent: the later answer wins.
 
 ### The doctor's intake form
 
@@ -427,7 +449,18 @@ Local stack, seeded accounts. A freshly seeded clinic's owner may be bounced to 
 
 ### Set-password
 
-19. Invite a staff member. Their link opens on **Hi <name>, set your password**. A used or made-up link says it is invalid or expired before anything is typed.
+19. Invite a **provider** (a staff invite needs a custom role first, §9). Their link opens on **Hi <name>, set your password**, then "Create a password for your Medoflow account." A used or made-up link says it is invalid or expired before anything is typed.
+
+### What §11 did not cover before the manual round
+
+20. **Web sign-up on a clinic's own site.** Open the clinic's site (`/clinic/<slug>` or its own domain), **Sign up** as a new patient. After the account is made, the onboarding questions appear, with **Later**. Answer them. Signing up from inside a booking (`/book/…`) skips this step, so the held slot isn't lost.
+21. **The portal banner.** Sign in as a patient who **belongs** to the clinic (has a clinic membership; the seeded patient does not, §9 gap C) and hasn't filled the form: `/account` shows **Complete your registration form**, linking to `/account/onboarding`.
+22. **The link's other states.** Take a sent link and:
+    - sign in as a **different** patient and open it: "This form is for another account";
+    - expire it (`UPDATE "FormRequest" SET "expiresAt" = now() - interval '1 minute' WHERE id = '<id>'`) and open it: "This link has expired";
+    - `curl -sD - -o /dev/null "http://localhost:3000/forms/open?t=x" | grep -i referrer` shows `Referrer-Policy: no-referrer`.
+23. **A freshly signed-up clinic.** Sign up a new clinic at `/get-started`. Settings → Forms already has the onboarding form; booking a new patient and opening the room shows the gate.
+24. **Video visits.** The gate is on the doctor's video room and token too, but locally the video provider (JaaS) isn't configured, so "not set up" answers first. Covered by the integration suite (`video visits` block); not walkable locally.
 
 ### Result sheet
 
@@ -440,6 +473,10 @@ Local stack, seeded accounts. A freshly seeded clinic's owner may be bounced to 
 | 14–17 | Intake text on the second visit only; answers on the visit |             |       |
 | 18    | Setting off lets an un-onboarded patient through           |             |       |
 | 19    | Set-password names the person                              |             |       |
+| 20    | Clinic-site sign-up asks the onboarding questions          |             |       |
+| 21    | Portal banner for a member patient with no form            |             |       |
+| 22    | Another account / expired / no-referrer header             |             |       |
+| 23    | Fresh clinic has the form and the gate                     |             |       |
 
 ---
 
@@ -455,3 +492,78 @@ To add to `development-plan.md` once this is merged, under Component 3:
 | **F3.5** | Settings → Forms onboarding card and clinic switch; the doctor's Intake form page           |
 | **F3.6** | The room's gate card, Fill in now / Send, onboarding at sign-up and after "Add new patient" |
 | **F3.7** | The public form-link page, the portal banner, and the set-password greeting                 |
+
+---
+
+## 13. The manual test round (2026-12-14)
+
+After this log was first written, the whole of §11 was walked by hand and in a browser against a real API, on a throwaway database, with every automated gate re-run. **Every §11 step passed, and every gate matched this log.** The round also produced three gaps and eleven UI defects.
+
+The owner's decision on what to do with them: **fix the UI defects and the blocker; leave the three gaps**, recorded in §9.
+
+### 13.1 The tester's result sheet
+
+| Step  | Expected                                                   | Result                                                                                                                                                                                                            |
+| ----- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1–3   | Onboarding card, consent locked, setting on, owner-only    | **Pass.** Consent greyed with a padlock, no Remove; kind badges; onboarding row has no Disable; the setting is absent for front desk and the API refuses their PATCH                                              |
+| 4–7   | Room and scribe gated; link handed to staff                | **Pass.** Gate card instead of the room; "nothing was sent" and a 64-hex link; `FormRequest` ONBOARDING, channel `log`, 7-day expiry                                                                              |
+| 8–11  | Account set-up by name; form once; room opens with consent | **Pass.** Greeted by name, placeholder e-mail replaced, `mustSetPassword` false, answers sealed `fle:v1:k1:`, "Already done" on reopen, room opens GRANTED                                                        |
+| 12–13 | No opens the room without recording; later Yes wins        | **Pass** (13 through the API: §9 gap A). No → room opens, consent DECLINED, "Start recording" disabled, no verbal attestation offered; a later Yes → GRANTED, audited with `source: 'ONBOARDING_FORM'`            |
+| 14–17 | Intake text on the second visit only; answers on the visit | **Pass.** Lead 45 saved; the second visit got its `FormRequest` and log line; the new patient's **first** visit got neither, past the due mark; answers show as "Before your visit" beside "Patient registration" |
+| 18    | Setting off lets an un-onboarded patient through           | **Pass.** Toast, room opens AWAITING CONSENT with the verbal fallback; re-ticked, the gate returns                                                                                                                |
+| 19    | Set-password names the person                              | **Pass.** A made-up token says invalid or expired before anything is typed                                                                                                                                        |
+
+The tester also confirmed, outside §11: `Referrer-Policy: no-referrer` is served on `/forms/open`; a backdated link reads as expired; and both message templates carry the clinic, the time and the link only.
+
+**Their throwaway-database changes, disclosed:** stamped `Tenant.termsAcceptedAt` to clear the `/practice` redirect; replaced `ProviderAvailability` with all-day windows (the machine clock sat outside the seeded Mon–Fri 09:00–17:00 ET, so "Walk-in, now" had no slot); created the onboarding template by hand (now unnecessary, see the blocker below); and backdated one `FormRequest` to test the expired state.
+
+### 13.2 What was fixed
+
+| #           | Found                                                                                                                   | Fix                                                                                     | Pinned by                                                                          |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| **Blocker** | `prisma db seed` created no onboarding form, so §11 step 1 failed on a fresh seed                                       | The seed adds it, idempotent by kind                                                    | Seeding a fresh database twice: one ONBOARDING template, with the consent question |
+| **1**       | After submitting, the link page stayed scrolled past "Thank you", on the newsletter block                               | Every stage starts at the top                                                           | Component test (`scrollTo`) and a 375px browser check (`toBeInViewport`)           |
+| **2**       | `/forms/open` rendered inside the marketing shell: Features, Pricing, Clinic login, Start free trial, or Store and Cart | `/forms/open` and `/intake/…` are treated as the patient's own pages: no nav, no footer | Browser check that none of that chrome is present, mocked and live                 |
+| **3**       | "Add question" appended off-screen with no scroll, so the click looked dead                                             | The new row scrolls into view and takes focus                                           | Component test                                                                     |
+| **4**       | A new question landed after the locked consent question                                                                 | It goes above the first locked question                                                 | Component test on the resulting order                                              |
+| **5**       | The scribe console offered "Start documentation session" and refused afterwards with a toast, with no way on            | It shows the room's own gate card instead, with Send and Fill in now                    | New mocked browser test                                                            |
+| **6**       | The intake page's links pointed at `/dashboard/appointments`, which bounces a patient                                   | They point at `/account/appointments`                                                   | Component test                                                                     |
+| **7**       | Submitting the pre-visit form redirected silently                                                                       | A "Thank you" with a link to their appointments                                         | Component test and the live spec                                                   |
+| **8**       | "Sign out" on a link landed on the marketing home page, though its own copy says to open the link again                 | It returns to the link                                                                  | Component test                                                                     |
+| **9**       | A walk-in's `@patients.invalid` placeholder was shown beside their name in five staff places                            | `contactLabel()` everywhere, as elsewhere in the app                                    | Typed as nullable; existing suites re-run                                          |
+| **10**      | The set-password page named the person twice in two lines                                                               | The subtitle no longer repeats the name                                                 | Component test updated                                                             |
+| **11a**     | A doctor's intake form read "Clinic-wide"                                                                               | It reads "This doctor"                                                                  | Seen in the live browser                                                           |
+| **11b**     | A form name in the answers list underlined like a link                                                                  | No underline on hover                                                                   | —                                                                                  |
+| **11c-d**   | The booking dialog kept "New appointment" after booking, with a lone primary "Later"                                    | "Appointment booked", the next step named, Later with the other choices                 | Assertion added to `new-appointment.spec.ts`                                       |
+
+**11e, the "Clinic playbook" card clipping "guide →": not reproduced.** Walked as the owner at 1280x720 and 1280x900: "Open guide →" is fully visible, and `elementFromPoint` at its right edge is the arrow itself, nothing overlapping. What is true is that the sidebar's nav scrolls **under** the fixed card, so the last item is cut at the card's top edge; that is ordinary scrolling, and the list scrolls. Left alone rather than changing a shared layout with no reproducible defect. Screenshots were taken and checked.
+
+**Defect 12** was two pre-existing F2/F3 issues (browser-local time in the room header, and a "Ready to record" label beside a "Draft Ready" badge), already fixed on `f2-f3-final-fixes`. They resolve on merge; see §9.
+
+### 13.3 Re-verification after the fixes
+
+```
+# Backend
+npm run lint                                  # src: 0 warnings
+node ../scripts/check-no-em-dash.js backend frontend shared   # ok (953 files)
+drop + create + migrate deploy, then npx prisma db seed twice
+#   ONBOARDING | 1 | consent question present       (idempotent)
+
+# Frontend
+rm -rf .next/types && pnpm typecheck          # clean
+pnpm lint                                     # 0 warnings
+pnpm test:coverage
+#   Test Files  65 passed (65)
+#        Tests  783 passed (783)
+NEXT_PUBLIC_API_URL=... next build --webpack  # exit 0
+E2E_SKIP_BUILD=1 pnpm exec playwright test
+#   125 passed, 22 skipped (10.8m)            exit 0
+
+# Live, no mocks: fresh mf_f1, API as medoflow_app with RLS and encryption on
+pnpm exec playwright test e2e/live-patient-forms.spec.ts
+#   6 passed (12.2s)
+```
+
+The live spec now also checks the visit page's warning before the room, that neither the link page nor the pre-visit forms carry marketing chrome, and that each ends on a "Thank you" in view leading to the patient's own appointments.
+
+The backend changed only in `prisma/seed.ts`, so its unit and integration suites were not re-run after the round; they stand at the §4.1 figures. Run them on a fresh database, with no app env in the shell (§9).
