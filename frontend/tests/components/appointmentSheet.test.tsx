@@ -11,7 +11,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AppointmentSheet, type SheetAppointment } from '@/components/calendar/AppointmentSheet'
 
 const getAppointmentById = vi.fn()
-vi.mock('@/lib/patientApi', () => ({
+// The sheet also uses contactLabel (F1: hide a walk-in's placeholder
+// address), so keep the real module and stub only the fetch.
+vi.mock('@/lib/patientApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/patientApi')>()),
   getAppointmentById: (id: string) => getAppointmentById(id),
 }))
 vi.mock('@/hooks/useAppToast', () => ({
