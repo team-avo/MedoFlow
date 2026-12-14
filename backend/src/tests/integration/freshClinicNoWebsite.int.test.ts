@@ -183,6 +183,15 @@ describe('a fresh clinic with no website', () => {
     const visit = await call('/visits', { body: { appointmentId } })
     expect(visit.status, JSON.stringify(visit.body)).toBe(201)
     const visitRecordId = (visit.body.data.visitRecord ?? visit.body.data.visit).id as string
+    // F1: the scribe waits for the onboarding form; the owner fills it in
+    // with the walk-in at the desk (consent Yes).
+    const gated = await call('/ai-scribe/session/start', { body: { visitRecordId } })
+    expect(gated.status).toBe(403)
+    expect(gated.body.code).toBe('onboarding_incomplete')
+    const onboard = await call(`/forms/onboarding/patient/${patientId}`, {
+      body: { responses: { existingConditions: 'no', recordingConsent: 'yes' } },
+    })
+    expect(onboard.status, JSON.stringify(onboard.body)).toBe(201)
     const scribe = await call('/ai-scribe/session/start', { body: { visitRecordId } })
     expect(scribe.status, JSON.stringify(scribe.body)).toBe(201)
     const sessionId = scribe.body.data.session.id as string
