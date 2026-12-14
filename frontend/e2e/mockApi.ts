@@ -395,6 +395,11 @@ export async function installMockApi(
             calendar: false,
           },
         })
+      case 'POST /auth/set-password/preview':
+        // F1: the set-password page greets the person by name.
+        return body.token === 'expired'
+          ? fail(route, 400, 'bad_request', 'Invalid or expired token')
+          : ok(route, { name: 'Synthetic Invitee' })
       default:
         // Anything else the dashboard chrome asks for: an empty, successful answer.
         return authed ? ok(route, {}) : fail(route, 401, 'unauthorized', 'Not authenticated')
