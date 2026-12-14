@@ -11,6 +11,7 @@ import { logRead } from '../services/auditService'
 import { trackUsage } from '../services/usageAnalytics/usageAnalytics'
 import { Role } from '@prisma/client'
 import { canOpenConsultation, consultationClosedReason } from '../services/consultationAccess'
+import * as formService from '../services/formService'
 
 // ---------------------------------------------------------------------------
 // Scope helpers
@@ -376,6 +377,9 @@ export const createVideoRoom = asyncHandler(
     if (closed) {
       throw apiError(closed, 403, 'consultation_window_closed')
     }
+    // F1: same check as the room. The session (and often the room) exists
+    // from booking, so this is the doctor's way in for a video visit.
+    await formService.assertOnboardingComplete(clinicId, session.patientId)
 
     const isStale =
       CALL_CLOSED_STATUSES.has(session.status) ||
@@ -460,6 +464,9 @@ export const getVideoToken = asyncHandler(
     if (session.appointment && !canOpenConsultation(session.appointment)) {
       throw apiError('This consultation has ended', 410, 'consultation_ended')
     }
+    // F1: the doctor can't rejoin past the onboarding check after a refresh.
+    // The patient side stays open: without the doctor there is no visit.
+    if (isProvider) await formService.assertOnboardingComplete(session.clinicId, session.patientId)
     if (!jaasService.isOwnRoom(session.meetingRoomName)) {
       throw apiError('No video room created yet', 400, 'no_video_room')
     }
