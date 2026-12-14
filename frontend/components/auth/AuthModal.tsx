@@ -36,6 +36,7 @@ import { BrandLogo } from '@/components/common/BrandLogo'
 import { MedoflowLoader } from '@/components/common/MedoflowLoader'
 import { useQuery } from '@tanstack/react-query'
 import { getClinic } from '@/lib/clinicApi'
+import { getMyOnboarding } from '@/lib/formsApi'
 import type { User } from '@/lib/types'
 import { MfaChallengeForm } from './MfaChallengeForm'
 import { isValidPhone } from '@/components/booking/BookingIdentity'
@@ -48,7 +49,8 @@ const CLINIC_DEFAULT_THEME = '#0D9488'
 function useClinicContext() {
   const pathname = usePathname()
   const search = useSearchParams()
-  const idOrSlug = bookingClinicId(pathname, search) ?? clinicIdFromPath(pathname)
+  const { siteClinicId } = useAuthModal()
+  const idOrSlug = bookingClinicId(pathname, search) ?? clinicIdFromPath(pathname) ?? siteClinicId
   const { data } = useQuery({
     queryKey: ['clinic', idOrSlug],
     queryFn: () => getClinic(idOrSlug as string),
@@ -72,6 +74,13 @@ type AuthModalContextValue = {
   openSignup: () => void
   close: () => void
   switchMode: (m: AuthMode) => void
+  /**
+   * The clinic whose own website (subdomain or custom domain) the modal is
+   * on. Those pages have no clinic in the path, so the site tells the modal,
+   * and a sign-up there joins that clinic (F1: and gets its onboarding form).
+   */
+  siteClinicId: string | null
+  setSiteClinicId: (id: string | null) => void
 }
 
 const AuthModalContext = React.createContext<AuthModalContextValue | null>(null)
@@ -85,11 +94,14 @@ export function useAuthModal(): AuthModalContextValue {
 export function AuthModalProvider({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = React.useState(false)
   const [mode, setMode] = React.useState<AuthMode>('login')
+  const [siteClinicId, setSiteClinicId] = React.useState<string | null>(null)
 
   const value = React.useMemo<AuthModalContextValue>(
     () => ({
       open,
       mode,
+      siteClinicId,
+      setSiteClinicId,
       openLogin: () => {
         setMode('login')
         setOpen(true)
@@ -101,7 +113,7 @@ export function AuthModalProvider({ children }: { children: React.ReactNode }) {
       close: () => setOpen(false),
       switchMode: setMode,
     }),
-    [open, mode]
+    [open, mode, siteClinicId]
   )
 
   return (
@@ -587,9 +599,13 @@ function SignupForm({ onSuccess, themeColor }: { onSuccess: () => void; themeCol
   const pathname = usePathname()
   const search = useSearchParams()
   const isClinic = !!themeColor
+  const router = useRouter()
   const { login } = useAuth()
+  const { siteClinicId } = useAuthModal()
   const [error, setError] = React.useState<string | null>(null)
   const [submitting, setSubmitting] = React.useState(false)
+  // F1: after signing up with a clinic, its onboarding form is the next step.
+  const [onboardingClinic, setOnboardingClinic] = React.useState<string | null>(null)
 
   const {
     register,
@@ -608,7 +624,7 @@ function SignupForm({ onSuccess, themeColor }: { onSuccess: () => void; themeCol
     setSubmitting(true)
     try {
       const pathClinic = clinicIdFromPath(pathname)
-      const clinicId = pathClinic ?? bookingClinicId(pathname, search)
+      const clinicId = pathClinic ?? bookingClinicId(pathname, search) ?? siteClinicId
       await api.post('/auth/register', {
         ...data,
         phone: data.phone || undefined,
@@ -616,6 +632,15 @@ function SignupForm({ onSuccess, themeColor }: { onSuccess: () => void; themeCol
       })
       try {
         await login(data.email, data.password, pathClinic)
+        // F1: the clinic's onboarding form, unless there is none to do. Not
+        // mid-booking: that page holds their slot; the portal asks later.
+        if (clinicId && !pathname?.startsWith('/book/')) {
+          const onboarding = await getMyOnboarding().catch(() => null)
+          if (onboarding?.template && !onboarding.completed) {
+            setOnboardingClinic(onboarding.clinicName)
+            return
+          }
+        }
         onSuccess()
       } catch {
         // Auto-login failed (rare): fall back to the sign-in tab so the
@@ -628,6 +653,35 @@ function SignupForm({ onSuccess, themeColor }: { onSuccess: () => void; themeCol
       setSubmitting(false)
     }
   }
+
+  if (onboardingClinic)
+    return (
+      <div className="space-y-4" data-testid="signup-onboarding-step">
+        <p className="text-[14px] font-semibold text-ink">One more step</p>
+        <p className="text-[13.5px] text-ink-muted">
+          {onboardingClinic} asks every patient to fill in a short registration form before their
+          first consultation, including whether visits may be recorded. It takes a few minutes.
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            onSuccess()
+            router.push('/account/onboarding')
+          }}
+          className="w-full rounded-xl px-4 py-3 text-[14px] font-semibold text-white"
+          style={{ backgroundColor: themeColor ?? '#0F172A' }}
+        >
+          Fill in my registration form
+        </button>
+        <button
+          type="button"
+          onClick={onSuccess}
+          className="w-full text-[13px] font-medium text-ink-muted underline"
+        >
+          Later
+        </button>
+      </div>
+    )
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
