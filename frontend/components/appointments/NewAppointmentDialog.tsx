@@ -38,6 +38,8 @@ import {
 import { bookingErrorMessage } from '@/lib/bookingErrors'
 import { apiErrorOf } from '@/lib/apiError'
 import { useAppToast } from '@/hooks/useAppToast'
+import { getOnboardingForAppointment } from '@/lib/formsApi'
+import { OnboardingFillDialog, SendOnboardingButton } from '@/components/forms/OnboardingActions'
 import type { TimeSlot } from '@/lib/types/booking'
 
 interface NewAppointmentDialogProps {
@@ -79,6 +81,19 @@ export function NewAppointmentDialog({
   const [inviteLink, setInviteLink] = useState<string | null>(null)
   // A new patient's invite link, kept if the booking itself then fails.
   const [pendingInvite, setPendingInvite] = useState<string | null>(null)
+  // F1: a new patient's onboarding form, offered once they are booked.
+  const [onboardingFor, setOnboardingFor] = useState<{
+    patientId: string
+    appointmentId: string
+  } | null>(null)
+  const [onboardingDone, setOnboardingDone] = useState(false)
+  const [filling, setFilling] = useState(false)
+  const { data: onboarding } = useQuery({
+    queryKey: ['appointment-onboarding', onboardingFor?.appointmentId],
+    queryFn: () => getOnboardingForAppointment(onboardingFor!.appointmentId),
+    enabled: !!onboardingFor,
+    retry: false,
+  })
 
   const { data: patients = [] } = useQuery({
     queryKey: ['clinic-patients'],
@@ -151,6 +166,9 @@ export function NewAppointmentDialog({
     setError(null)
     setInviteLink(null)
     setPendingInvite(null)
+    setOnboardingFor(null)
+    setOnboardingDone(false)
+    setFilling(false)
   }
   const close = () => {
     reset()
@@ -183,6 +201,7 @@ export function NewAppointmentDialog({
     setSubmitting(true)
     setError(null)
     let invite = pendingInvite
+    const isNewPatient = patientMode === 'new' || !!pendingInvite
     try {
       let resolvedPatientId = patientId
       if (patientMode === 'new') {
@@ -199,7 +218,7 @@ export function NewAppointmentDialog({
         setPatientMode('existing')
         setPatientId(created.patient.id)
       }
-      await createStaffAppointment({
+      const appointment = await createStaffAppointment({
         patientId: resolvedPatientId,
         providerId: effectiveProviderId,
         serviceId,
@@ -213,7 +232,10 @@ export function NewAppointmentDialog({
       onBooked()
       toast.success('Appointment booked')
       if (invite) setInviteLink(invite)
-      else close()
+      // F1: a new patient hasn't filled in the onboarding form yet.
+      if (isNewPatient)
+        setOnboardingFor({ patientId: resolvedPatientId, appointmentId: appointment.id })
+      else if (!invite) close()
     } catch (err) {
       setError(
         bookingErrorMessage(err, apiErrorOf(err).message || 'Could not book. Please try again.')
@@ -223,7 +245,7 @@ export function NewAppointmentDialog({
     }
   }
 
-  const booked = !!inviteLink
+  const booked = !!inviteLink || !!onboardingFor
 
   return (
     <Dialog open={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())}>
@@ -236,26 +258,70 @@ export function NewAppointmentDialog({
         </DialogHeader>
 
         {booked ? (
-          <div className="space-y-3" data-testid="invite-link">
-            <p className="text-sm text-slate-700">
-              Booked. The patient can set up their account with this link (valid 24 hours):
-            </p>
-            <div className="flex items-center gap-2">
-              <Input readOnly value={inviteLink ?? ''} aria-label="Patient invite link" />
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(inviteLink ?? '')
-                  toast.success('Link copied')
-                }}
+          <div className="space-y-4">
+            {inviteLink && (
+              <div className="space-y-3" data-testid="invite-link">
+                <p className="text-sm text-slate-700">
+                  Booked. The patient can set up their account with this link (valid 24 hours):
+                </p>
+                <div className="flex items-center gap-2">
+                  <Input readOnly value={inviteLink} aria-label="Patient invite link" />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(inviteLink)
+                      toast.success('Link copied')
+                    }}
+                  >
+                    <Copy className="mr-1 h-4 w-4" /> Copy
+                  </Button>
+                </div>
+              </div>
+            )}
+            {onboardingFor && (
+              <div
+                className="space-y-3 rounded-lg border border-slate-200 p-3"
+                data-testid="new-patient-onboarding"
               >
-                <Copy className="mr-1 h-4 w-4" /> Copy
-              </Button>
-            </div>
+                {!inviteLink && <p className="text-sm text-slate-700">Booked.</p>}
+                {onboardingDone ? (
+                  <p className="text-sm text-emerald-700" role="status">
+                    Onboarding form saved. The consultation can start.
+                  </p>
+                ) : (
+                  <>
+                    <p className="text-sm text-slate-700">
+                      <span className="font-medium">Onboarding form:</span> a new patient fills it
+                      in once, with their recording consent
+                      {onboarding?.status?.required === false
+                        ? '.'
+                        : ', before the doctor can start the consultation.'}
+                    </p>
+                    <div className="flex flex-wrap items-start gap-2">
+                      {onboarding?.template && (
+                        <Button type="button" onClick={() => setFilling(true)}>
+                          Fill in now
+                        </Button>
+                      )}
+                      <SendOnboardingButton patientId={onboardingFor.patientId} />
+                    </div>
+                    {onboarding?.template && (
+                      <OnboardingFillDialog
+                        open={filling}
+                        onOpenChange={setFilling}
+                        patientId={onboardingFor.patientId}
+                        template={onboarding.template}
+                        onDone={() => setOnboardingDone(true)}
+                      />
+                    )}
+                  </>
+                )}
+              </div>
+            )}
             <DialogFooter>
               <Button type="button" onClick={close}>
-                Done
+                {onboardingFor && !onboardingDone ? 'Later' : 'Done'}
               </Button>
             </DialogFooter>
           </div>

@@ -73,9 +73,18 @@ export function IntakeFormsSection({
   appointmentId,
   isLoading,
 }: IntakeFormsSectionProps) {
-  const filtered = responses.filter(
-    (r) => r.appointmentId === appointmentId || r.appointment?.id === appointmentId
+  // This visit's forms (a doctor's intake form, any general form) and, F1, the
+  // patient's onboarding form: answered once per clinic, so it belongs to no
+  // visit. The latest one counts (staff can update the consent answer).
+  const forVisit = responses.filter(
+    (r) =>
+      r.template?.kind !== 'ONBOARDING' &&
+      (r.appointmentId === appointmentId || r.appointment?.id === appointmentId)
   )
+  const onboarding = responses
+    .filter((r) => r.template?.kind === 'ONBOARDING')
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
+  const filtered = onboarding ? [onboarding, ...forVisit] : forVisit
 
   if (isLoading) {
     return (
@@ -127,6 +136,11 @@ export function IntakeFormsSection({
                 <AccordionTrigger>
                   <span className="flex items-center gap-2">
                     {(r.template as { name?: string })?.name ?? 'Form'}
+                    {r.template?.kind === 'ONBOARDING' && (
+                      <Badge variant="secondary" className="text-xs">
+                        Onboarding
+                      </Badge>
+                    )}
                     <span className="text-xs font-normal text-muted-foreground">
                       · {format(new Date(r.createdAt), 'MMM d, yyyy')}
                     </span>

@@ -30,6 +30,10 @@ import {
 } from '@/components/ui-system/AppCard'
 import { AppButton } from '@/components/ui-system/AppButton'
 import { ManualNoteModal } from '@/components/visit/ManualNoteModal'
+import { OnboardingGateCard } from '@/components/consultation/OnboardingGateCard'
+import { IntakeFormsSection } from '@/components/intake/IntakeFormsSection'
+import { getPatientForms } from '@/lib/formsApi'
+import { useQuery } from '@tanstack/react-query'
 import {
   ArrowLeft,
   Video,
@@ -156,6 +160,13 @@ export default function ConsultationRoomPage() {
   const scribeStatus = scribe.session?.status
 
   const showError = useCallback((err: unknown) => setError(apiErrorOf(err)), [])
+
+  // F1: the patient's onboarding answers and this visit's intake form.
+  const { data: patientForms = [], isLoading: patientFormsLoading } = useQuery({
+    queryKey: ['forms', 'patient', session?.patientId, session?.clinicId],
+    queryFn: () => getPatientForms(session!.patientId, session?.clinicId),
+    enabled: !!session?.patientId,
+  })
 
   // ----- Live captions while recording (WS2) -----
   const liveSessionId = session?.id
@@ -439,6 +450,16 @@ export default function ConsultationRoomPage() {
       <div className="flex items-center justify-center min-h-[60vh]">
         <div className="animate-spin h-8 w-8 border-4 border-blue-600 border-t-transparent rounded-full" />
       </div>
+    )
+  }
+
+  if (error && !session && error.code === 'onboarding_incomplete') {
+    // F1: the patient's onboarding form (with their recording consent) comes
+    // first. Send it or fill it in with them; the room then opens by itself.
+    return (
+      <PageContainer>
+        <OnboardingGateCard appointmentId={appointmentId} onCompleted={initSession} />
+      </PageContainer>
     )
   }
 
@@ -1013,6 +1034,12 @@ export default function ConsultationRoomPage() {
               </div>
             </AppCardContent>
           </AppCard>
+          {/* F1: the patient's onboarding answers and this visit's intake form */}
+          <IntakeFormsSection
+            responses={patientForms}
+            appointmentId={appointmentId}
+            isLoading={patientFormsLoading}
+          />
 
           {/* Patient join link */}
           {session.joinToken && (
