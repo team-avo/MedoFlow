@@ -10,6 +10,23 @@ import * as auditService from '../services/auditService'
 import * as emailService from '../services/emailService'
 import * as waitlistService from '../services/waitlistService'
 
+/**
+ * A bookable slot thirty days out, 10:00 UTC.
+ *
+ * Relative, not a fixed date: these were pinned to 2026-03-20, which quietly
+ * became the past and started failing once the booking path learned to refuse a
+ * start time that has already gone by. Same retrofit the F2/F3 branch applied to
+ * the consultation e2e specs.
+ */
+const futureSlot = (() => {
+  const start = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+  start.setUTCHours(10, 0, 0, 0)
+  return {
+    start: start.toISOString(),
+    end: new Date(start.getTime() + 30 * 60_000).toISOString(),
+  }
+})()
+
 // Module namespace exports are getter-only; redefine instead of assigning.
 const restore = <T extends object, K extends keyof T>(object: T, key: K, value: T[K]) => {
   Object.defineProperty(object, key, {
@@ -327,6 +344,19 @@ test('package-covered booking applies the supported benefit and reduces charge t
     ;(prisma.$transaction as any) = async (callback: (tx: any) => Promise<any>) =>
       callback({
         $executeRaw: async () => 0,
+        // The booking path checks the clinician's weekly hours in-transaction
+        // now; open all week so these entitlement cases stay about money.
+        providerAvailability: {
+          findMany: async () => [
+            { weekday: 0, locationId: null, startTime: '00:00', endTime: '23:59' },
+            { weekday: 1, locationId: null, startTime: '00:00', endTime: '23:59' },
+            { weekday: 2, locationId: null, startTime: '00:00', endTime: '23:59' },
+            { weekday: 3, locationId: null, startTime: '00:00', endTime: '23:59' },
+            { weekday: 4, locationId: null, startTime: '00:00', endTime: '23:59' },
+            { weekday: 5, locationId: null, startTime: '00:00', endTime: '23:59' },
+            { weekday: 6, locationId: null, startTime: '00:00', endTime: '23:59' },
+          ],
+        },
         slotHold: { findFirst: async () => null, update: async () => null },
         service: {
           findFirst: async () => ({
@@ -404,8 +434,8 @@ test('package-covered booking applies the supported benefit and reduces charge t
         providerId: 'provider-1',
         serviceId: 'service-1',
         patientId: 'patient-1',
-        startTime: '2026-03-20T10:00:00.000Z',
-        endTime: '2026-03-20T10:30:00.000Z',
+        startTime: futureSlot.start,
+        endTime: futureSlot.end,
       },
       'clinic-1',
       {
@@ -428,6 +458,19 @@ test('membership discount applies correctly when no package is used', async () =
     ;(prisma.$transaction as any) = async (callback: (tx: any) => Promise<any>) =>
       callback({
         $executeRaw: async () => 0,
+        // The booking path checks the clinician's weekly hours in-transaction
+        // now; open all week so these entitlement cases stay about money.
+        providerAvailability: {
+          findMany: async () => [
+            { weekday: 0, locationId: null, startTime: '00:00', endTime: '23:59' },
+            { weekday: 1, locationId: null, startTime: '00:00', endTime: '23:59' },
+            { weekday: 2, locationId: null, startTime: '00:00', endTime: '23:59' },
+            { weekday: 3, locationId: null, startTime: '00:00', endTime: '23:59' },
+            { weekday: 4, locationId: null, startTime: '00:00', endTime: '23:59' },
+            { weekday: 5, locationId: null, startTime: '00:00', endTime: '23:59' },
+            { weekday: 6, locationId: null, startTime: '00:00', endTime: '23:59' },
+          ],
+        },
         slotHold: { findFirst: async () => null, update: async () => null },
         service: {
           findFirst: async () => ({
@@ -507,8 +550,8 @@ test('membership discount applies correctly when no package is used', async () =
         providerId: 'provider-1',
         serviceId: 'service-1',
         patientId: 'patient-1',
-        startTime: '2026-03-20T10:00:00.000Z',
-        endTime: '2026-03-20T10:30:00.000Z',
+        startTime: futureSlot.start,
+        endTime: futureSlot.end,
       },
       'clinic-1'
     )
@@ -526,6 +569,19 @@ test('package coverage takes precedence over membership discount', async () => {
     ;(prisma.$transaction as any) = async (callback: (tx: any) => Promise<any>) =>
       callback({
         $executeRaw: async () => 0,
+        // The booking path checks the clinician's weekly hours in-transaction
+        // now; open all week so these entitlement cases stay about money.
+        providerAvailability: {
+          findMany: async () => [
+            { weekday: 0, locationId: null, startTime: '00:00', endTime: '23:59' },
+            { weekday: 1, locationId: null, startTime: '00:00', endTime: '23:59' },
+            { weekday: 2, locationId: null, startTime: '00:00', endTime: '23:59' },
+            { weekday: 3, locationId: null, startTime: '00:00', endTime: '23:59' },
+            { weekday: 4, locationId: null, startTime: '00:00', endTime: '23:59' },
+            { weekday: 5, locationId: null, startTime: '00:00', endTime: '23:59' },
+            { weekday: 6, locationId: null, startTime: '00:00', endTime: '23:59' },
+          ],
+        },
         slotHold: { findFirst: async () => null, update: async () => null },
         service: {
           findFirst: async () => ({
@@ -612,8 +668,8 @@ test('package coverage takes precedence over membership discount', async () => {
         providerId: 'provider-1',
         serviceId: 'service-1',
         patientId: 'patient-1',
-        startTime: '2026-03-20T10:00:00.000Z',
-        endTime: '2026-03-20T10:30:00.000Z',
+        startTime: futureSlot.start,
+        endTime: futureSlot.end,
       },
       'clinic-1',
       { patientPackageId: 'package-use-1' }

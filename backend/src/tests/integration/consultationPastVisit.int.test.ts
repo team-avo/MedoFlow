@@ -206,3 +206,26 @@ describe('whose appointment it is', () => {
     expect(res.body.providerName).toBe(expected)
   })
 })
+
+describe('an account with no provider profile of its own', () => {
+  it('explains itself instead of dead-ending on a developer string', async () => {
+    // The clinic owner is SUPER_ADMIN with no Provider row, and `authorize` lets
+    // SUPER_ADMIN past any role check, so they reach providerScope and used to
+    // get a bare 403 reading "Provider not found for this clinic" with no code
+    // at all. The room page discriminates on the code, so that landed in its red
+    // generic Error branch: a dead end.
+    const appt = await visitAt(0)
+    const ownerToken = (await login(server.url, fx.users.admin.email)).accessToken
+
+    const res = await open(appt.id, ownerToken)
+    expect(res.status, JSON.stringify(res.body)).toBe(403)
+    expect(res.body.code).toBe('no_provider_profile')
+    expect(res.body.message).not.toMatch(/Provider not found/i)
+    expect(res.body.message).toMatch(/not set up as a clinician/i)
+    expect(res.body.message).toMatch(/provider profile/i)
+    // A different refusal from the colleague case above, which names a doctor:
+    // there is nobody to name here, the problem is the account.
+    expect(res.body.providerName).toBeUndefined()
+    expect(res.body.message).not.toMatch(/another provider/i)
+  })
+})

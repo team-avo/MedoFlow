@@ -1,13 +1,27 @@
 'use client'
 
 import React from 'react'
-import { format } from 'date-fns'
 import { cn } from '@/lib/utils'
-import { formatClockShort, formatShortDateTime } from '@/lib/timezone'
-import { getTimeSlots, getAppointmentPosition, layoutOverlaps, isToday } from '@/lib/calendarUtils'
+import {
+  formatClockShort,
+  formatDateKey,
+  formatShortDateTime,
+  formatTimeRange,
+  isTodayKey,
+} from '@/lib/timezone'
+import { getTimeSlots, getAppointmentPosition, layoutOverlaps } from '@/lib/calendarUtils'
 import { calendarProviderLabel, type CalendarAppointment } from '@/lib/calendarApi'
 
-export const SLOT_HEIGHT_PX = 48
+/**
+ * Row height for one 30-minute slot.
+ *
+ * 56 rather than 48 because at 48 a 30-minute block was 40px tall, and `p-2`
+ * left 24px for three lines of text -- so the clinician's name, the third line,
+ * was clipped out of existence by the block's own `overflow-hidden`. At 56 the
+ * content box is 32px, which fits the patient and the clinician; see `compact`
+ * below for the line that gives way instead.
+ */
+export const SLOT_HEIGHT_PX = 56
 
 export const STATUS_COLORS: Record<string, string> = {
   CONFIRMED: 'border-l-4 border-l-blue-500 bg-blue-50/50',
@@ -26,9 +40,15 @@ export const STATUS_LEGEND: Array<{ label: string; dotClass: string }> = [
 
 /** One day of the grid. The caller groups appointments, so the grid stays presentational. */
 export interface ScheduleColumn {
-  /** Stable React key, e.g. the yyyy-MM-dd of the day. */
+  /**
+   * The day this column is, as yyyy-MM-dd in the DISPLAY zone, and its React key.
+   *
+   * Deliberately the only representation of the day: when the header was
+   * formatted from a separate `Date` it could disagree with the blocks beneath
+   * it, which is how visits came to be drawn under the wrong heading. Header and
+   * contents now both derive from this one key.
+   */
   key: string
-  date: Date
   appointments: CalendarAppointment[]
 }
 
@@ -90,25 +110,28 @@ export function ScheduleGrid({
             style={{ gridColumn: colIdx + 2, gridRow: 1 }}
             className={cn(
               'sticky top-0 z-20 flex flex-col items-center justify-center border-b border-slate-50 bg-white transition-colors',
-              isToday(col.date) &&
+              isTodayKey(col.key) &&
                 'after:absolute after:bottom-0 after:left-0 after:right-0 after:h-1 after:bg-primary-600'
             )}
           >
             <span
               className={cn(
                 'text-[10px] font-black uppercase tracking-[0.2em]',
-                isToday(col.date) ? 'text-primary-600' : 'text-slate-400'
+                isTodayKey(col.key) ? 'text-primary-600' : 'text-slate-400'
               )}
             >
-              {format(col.date, headerFormat === 'long' ? 'EEEE' : 'EEE')}
+              {formatDateKey(col.key, { weekday: headerFormat === 'long' ? 'long' : 'short' })}
             </span>
             <span
               className={cn(
                 'mt-0.5 text-xl font-black',
-                isToday(col.date) ? 'text-primary-600' : 'text-slate-900'
+                isTodayKey(col.key) ? 'text-primary-600' : 'text-slate-900'
               )}
             >
-              {format(col.date, headerFormat === 'long' ? 'MMM d' : 'd')}
+              {formatDateKey(
+                col.key,
+                headerFormat === 'long' ? { month: 'short', day: 'numeric' } : { day: 'numeric' }
+              )}
             </span>
           </div>
         ))}
@@ -124,7 +147,7 @@ export function ScheduleGrid({
                   every 30-minute row with 'h a', so the rail read
                   "6 AM, 6 AM, 7 AM, 7 AM, …". */}
               <span className="text-[10px] font-bold uppercase tracking-tighter text-slate-400">
-                {slot.getMinutes() === 0 ? format(slot, 'h a') : ''}
+                {slot.label}
               </span>
             </div>
             {columns.map((col, colIdx) => (
@@ -132,7 +155,7 @@ export function ScheduleGrid({
                 key={`cell-${col.key}-${rowIdx}`}
                 className={cn(
                   'border-b border-r border-slate-50',
-                  isToday(col.date) && 'bg-primary-50/10'
+                  isTodayKey(col.key) && 'bg-primary-50/10'
                 )}
                 style={{ gridColumn: colIdx + 2, gridRow: rowIdx + 2, minHeight: SLOT_HEIGHT_PX }}
               />
@@ -154,6 +177,12 @@ export function ScheduleGrid({
               const { top, height } = getAppointmentPosition(item.startTime, item.endTime)
               const statusColor = STATUS_COLORS[item.status] || 'bg-slate-50'
               const interactive = !!onSelect
+              const providerLabel = calendarProviderLabel(item.provider)
+              // A 30-minute block has 32px of content box, which fits two lines.
+              // The service gives way rather than the clinician: "whose patient
+              // is this" is the question a week of blocks has to answer, and the
+              // service is still one hover or one click away.
+              const compact = height <= 1
 
               return (
                 <div
@@ -162,8 +191,11 @@ export function ScheduleGrid({
                   tabIndex={interactive ? 0 : undefined}
                   // The block itself shows a bare "4:30"; the column header and the
                   // hour rail supply the day and the half of the day. A screen reader
-                  // has neither, so the label carries the date and the meridiem.
-                  aria-label={`${item.patient.name} at ${formatShortDateTime(item.startTime)}`}
+                  // has neither, so the label carries the date and the meridiem, and
+                  // the clinician and service that a compact block may have dropped.
+                  aria-label={`${item.patient.name} at ${formatShortDateTime(item.startTime)} · ${providerLabel} · ${item.service.name}`}
+                  // Nothing a compact block leaves out is lost: hover recovers it.
+                  title={`${item.patient.name} · ${item.service.name} · ${providerLabel} · ${formatTimeRange(item.startTime, item.endTime)}`}
                   className={cn(
                     'pointer-events-auto absolute z-10 overflow-hidden rounded-xl p-2 shadow-sm transition-colors hover:z-20 hover:shadow-md',
                     interactive && 'cursor-pointer',
@@ -197,12 +229,14 @@ export function ScheduleGrid({
                         {formatClockShort(item.startTime)}
                       </span>
                     </div>
-                    <p className="mt-0.5 truncate text-[10px] font-bold text-slate-500">
-                      {item.service.name}
-                    </p>
+                    {!compact && (
+                      <p className="mt-0.5 truncate text-[10px] font-bold text-slate-500">
+                        {item.service.name}
+                      </p>
+                    )}
                     {showProvider && (
                       <p className="truncate text-[10px] font-semibold text-slate-400">
-                        {calendarProviderLabel(item.provider)}
+                        {providerLabel}
                       </p>
                     )}
                   </div>

@@ -20,6 +20,7 @@ import {
   dismissFollowUp,
   getFollowUpProposal,
   getFollowUpSlots,
+  followUpNotifyKey,
   type FollowUpProposal,
 } from '@/lib/followUpApi'
 import { apiErrorOf } from '@/lib/apiError'
@@ -42,6 +43,9 @@ const dayLabel = (interval: number) => (interval === 1 ? '1 day' : `${interval} 
 
 export function FollowUpPanel({ sessionId, disabled, onSelectionChange }: Props) {
   const queryClient = useQueryClient()
+  // Written by ScribeReviewPanel from the approve response; undefined once the
+  // page has been reloaded, in which case the panel makes no claim either way.
+  const notified = queryClient.getQueryData<boolean | null>(followUpNotifyKey(sessionId))
   const key = ['follow-up', 'proposal', sessionId]
   const { data: proposal, isLoading } = useQuery({
     queryKey: key,
@@ -111,7 +115,27 @@ export function FollowUpPanel({ sessionId, disabled, onSelectionChange }: Props)
           <CheckCircle2 className="h-4 w-4" />
           Follow-up booked for {formatLongDateTime(proposal.proposedStart)}
         </p>
-        <p className="text-xs text-emerald-800">The patient has been sent the details.</p>
+        {/* Only claim the patient was told when they were. The backend reports
+            which channel carried the message, and a channel of 'log' means
+            nothing was sent: with no email or SMS configured this panel used to
+            promise a message that never left the building. After a reload the
+            value is gone, so it makes no claim at all rather than a stale one.
+
+            The failure names both causes because `notify()` falls through to
+            'log' for either: a channel that is not configured (no Twilio or
+            email credentials, the usual case on a demo server) OR one that
+            cannot reach this patient (no phone or e-mail on record). Blaming
+            only the patient record sent clinicians hunting through a patient
+            who had an address all along. */}
+        {notified === true && (
+          <p className="text-xs text-emerald-800">The patient has been sent the details.</p>
+        )}
+        {notified === false && (
+          <p className="text-xs text-amber-800">
+            No message was sent: this clinic has no email or SMS channel set up, or there is no
+            contact detail on file for this patient. Tell them at the desk.
+          </p>
+        )}
       </section>
     )
   }

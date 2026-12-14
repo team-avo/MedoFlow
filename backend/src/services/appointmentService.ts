@@ -1,3 +1,4 @@
+import { DateTime } from 'luxon'
 import { confirmVirtualVisit } from './virtualVisitService'
 import prisma from '../config/prisma'
 import { trackUsage } from './usageAnalytics/usageAnalytics'
@@ -16,6 +17,7 @@ import * as waitlistService from './waitlistService'
 import * as packageUsageService from './packageUsageService'
 import * as membershipService from './membershipService'
 import * as slotHoldService from './slotHoldService'
+import * as availabilityService from './availabilityService'
 import { MIN_APPOINTMENT_DURATION_MINUTES, resolveAppointmentLifecycle } from './schedulingCore'
 
 import stripe from '../config/stripe'
@@ -77,6 +79,16 @@ export interface CreateAppointmentContext {
    * The appointment is confirmed straight away with nothing charged now.
    */
   collectAtDesk?: boolean
+  /**
+   * Staff only, and audited: record a visit whose start time has already passed.
+   * For a genuine back-dated entry, e.g. writing up a walk-in after the fact.
+   */
+  allowPastStart?: boolean
+  /**
+   * Staff only, and audited: book outside the clinician's weekly hours. For a
+   * deliberate out-of-hours visit the clinic has agreed to.
+   */
+  allowOutsideHours?: boolean
 }
 
 const ACTIVE_APPOINTMENT_STATUSES: AppointmentStatus[] = [
@@ -95,7 +107,29 @@ const createApiError = (message: string, statusCode: number, code: string): ApiE
   return err
 }
 
-const validateAppointmentWindow = (startTime: Date, endTime: Date) => {
+/**
+ * How far into the past a start time may still be accepted.
+ *
+ * Not zero, because the client computes `startTime` and then the request has to
+ * travel and the transaction has to queue: the front desk's walk-in helper
+ * rounds "now" up to the next five minutes, so it is always future at send time,
+ * but a slow request should not become a 400. Two minutes absorbs that without
+ * being a back-dating loophole.
+ */
+export const PAST_BOOKING_TOLERANCE_MINUTES = 2
+
+/**
+ * Checks that are pure functions of the two times, so they run before any
+ * advisory lock is taken.
+ *
+ * `allowPastStart` is for staff recording a visit that genuinely already
+ * happened; it is audited at the call site.
+ */
+export const validateAppointmentWindow = (
+  startTime: Date,
+  endTime: Date,
+  opts?: { allowPastStart?: boolean }
+) => {
   if (Number.isNaN(startTime.getTime()) || Number.isNaN(endTime.getTime())) {
     throw createApiError('Start time and end time must be valid dates', 400, 'validation_error')
   }
@@ -111,6 +145,16 @@ const validateAppointmentWindow = (startTime: Date, endTime: Date) => {
       400,
       'validation_error'
     )
+  }
+
+  // Nothing compared the start time to now unless the service set a minimum
+  // notice, and the schema default for that is zero -- so a booking last Tuesday
+  // was accepted on every path, for patients and staff alike.
+  if (!opts?.allowPastStart) {
+    const earliest = Date.now() - PAST_BOOKING_TOLERANCE_MINUTES * 60_000
+    if (startTime.getTime() < earliest) {
+      throw createApiError('An appointment cannot start in the past.', 400, 'past_start')
+    }
   }
 }
 
@@ -192,7 +236,11 @@ export const createAppointment = async (
   const startDate = new Date(startTime)
   const endDate = new Date(endTime)
 
-  validateAppointmentWindow(startDate, endDate)
+  // `&& staffBooking` is belt and braces: a service-layer caller that forgets to
+  // declare itself a staff booking cannot accidentally grant itself the override.
+  validateAppointmentWindow(startDate, endDate, {
+    allowPastStart: Boolean(context?.staffBooking && context?.allowPastStart),
+  })
 
   return withPatientSelfEnrollScope(clinicId, patientId, () =>
     prisma.$transaction(async (tx) => {
@@ -311,6 +359,40 @@ export const createAppointment = async (
         )
       }
 
+      // The clinician's weekly hours. Placed here because the provider, the
+      // location and its timezone are all resolved by this point, and because
+      // being BEFORE the membership upsert below means a refused booking no
+      // longer leaves a PatientClinicMembership row behind.
+      if (!(context?.staffBooking && context?.allowOutsideHours)) {
+        const hoursConflict = await availabilityService.findProviderHoursConflict(
+          {
+            providerId,
+            locationId: resolvedLocation.id,
+            timezone: resolvedLocation.timezone || 'UTC',
+            startTime: startDate,
+            endTime: endDate,
+          },
+          tx
+        )
+        if (hoursConflict) {
+          const weekdayName = DateTime.fromJSDate(startDate, {
+            zone: resolvedLocation.timezone || 'UTC',
+          }).toFormat('cccc')
+          const message =
+            hoursConflict === 'no_hours_that_day'
+              ? `This clinician does not work on ${weekdayName}. Choose a day they are in, or record the visit as an out-of-hours entry.`
+              : "That time is outside this clinician's working hours."
+          // Deliberately no BOOKING_REJECTED_POLICY row here. The three existing
+          // refusals in this transaction each write one through `tx` and then
+          // throw, so the write rolls back with the transaction and no such row
+          // has ever reached the table -- verified against a real database. The
+          // whole class wants fixing together, by auditing after the rollback;
+          // adding a fourth instance of a write that cannot persist would only
+          // make the trail look more complete than it is.
+          throw createApiError(message, 400, 'outside_provider_hours')
+        }
+      }
+
       const user = await tx.user.findUnique({
         where: { id: patientId },
       })
@@ -351,6 +433,12 @@ export const createAppointment = async (
         },
       })
       if (samePatientConflict) {
+        // Front desk and clinicians are told about *the patient*; the patient is
+        // told about themselves. Derived once so the audit row and the refusal
+        // the caller sees can never drift apart.
+        const samePatientConflictMessage = context?.staffBooking
+          ? 'This patient already has another appointment during this time.'
+          : 'You already have another appointment during this time.'
         if (performedById) {
           await tx.auditLog.create({
             data: {
@@ -359,18 +447,13 @@ export const createAppointment = async (
               entityId: serviceId,
               action: 'BOOKING_REJECTED_POLICY',
               fieldChanged: 'reason',
-              newValue:
-                'You already have another appointment during this time.' as Prisma.InputJsonValue,
+              newValue: samePatientConflictMessage as Prisma.InputJsonValue,
               oldValue: Prisma.JsonNull,
               performedById,
             },
           })
         }
-        throw createApiError(
-          'You already have another appointment during this time.',
-          409,
-          'conflict'
-        )
+        throw createApiError(samePatientConflictMessage, 409, 'conflict')
       }
 
       const minNotice = service.minimumNoticeMinutes ?? 0
@@ -429,8 +512,13 @@ export const createAppointment = async (
         },
       })
       if (doubleBookConflict) {
+        // Named, and in the same voice as the same-patient refusal above. The
+        // clinician is the one the caller just chose, so naming them leaks
+        // nothing and saves the front desk a second lookup to find out who is
+        // busy. Keeps "another appointment" so scheduling.int.test.ts's regex
+        // still matches whichever of the two conflicts a race resolves to.
         throw createApiError(
-          'Provider has a conflicting appointment in this time slot',
+          `Dr. ${provider.lastName} already has another appointment at this time.`,
           409,
           'conflict'
         )

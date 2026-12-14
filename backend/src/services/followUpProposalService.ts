@@ -203,6 +203,8 @@ export async function upsertProposalForSession(
         startTime: slot.start,
         endTime: slot.end,
         patientId: session.visitRecord.patientId,
+        // A clinician agreeing a follow-up inside a consultation.
+        bookingSource: 'PROVIDER',
         expiresAt: holdUntil,
       })
       slotHoldId = hold.id
@@ -576,6 +578,7 @@ export async function changeProposalSlot(
     endTime: next.endTime,
     patientId: proposal.patientId,
     performedById,
+    bookingSource: 'PROVIDER',
     expiresAt: followUpHoldExpiry(appointment.timezone || 'UTC'),
   })
 

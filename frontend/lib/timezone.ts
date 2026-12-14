@@ -163,6 +163,61 @@ export function formatDateKey(key: string, options: Intl.DateTimeFormatOptions):
 }
 
 /**
+ * How far east of UTC the display zone sits at `instant`, in milliseconds.
+ *
+ * Derived from the zoned calendar fields rather than a table, so it is correct
+ * for half-hour zones (Asia/Kolkata) and for either side of a DST transition.
+ */
+function zoneOffsetMsAt(instant: Date): number {
+  const p = zonedParts(instant)
+  const asUtc = Date.UTC(
+    p.year,
+    p.month - 1,
+    p.day,
+    p.hour,
+    p.minute,
+    instant.getUTCSeconds(),
+    instant.getUTCMilliseconds()
+  )
+  return asUtc - instant.getTime()
+}
+
+/**
+ * The first instant of calendar day `key` (yyyy-MM-dd) in the display zone.
+ *
+ * Two passes on purpose. The offset we need is the one in force *at* local
+ * midnight, but we cannot know it until we know the instant, so the first pass
+ * guesses with the offset at midnight UTC and the second corrects it with the
+ * offset actually in force at the guess. Without the second pass every day that
+ * contains a DST transition is off by an hour.
+ *
+ * On the rare days where local midnight does not exist (a zone that springs
+ * forward at 00:00, e.g. America/Santiago), this resolves to 01:00 local, which
+ * is genuinely the first instant of that calendar day.
+ */
+export function startOfDayInZone(key: string): Date {
+  const guess = new Date(`${key}T00:00:00Z`)
+  const firstPass = new Date(guess.getTime() - zoneOffsetMsAt(guess))
+  return new Date(guess.getTime() - zoneOffsetMsAt(firstPass))
+}
+
+/**
+ * The Monday (yyyy-MM-dd) of the week containing `key`, weeks starting Monday.
+ *
+ * No zone is involved: which weekday a calendar date falls on is the same in
+ * every zone, so this is pure key arithmetic.
+ */
+export function startOfWeekKey(key: string): string {
+  const day = new Date(`${key}T12:00:00Z`).getUTCDay()
+  return addDaysToDateKey(key, -(day === 0 ? 6 : day - 1))
+}
+
+/** True when `key` is today in the display zone. */
+export function isTodayKey(key: string, now: DateInput = new Date()): boolean {
+  return key === dateKeyInZone(now)
+}
+
+/**
  * A slot's time for a slot list. Availability is requested per clinic
  * calendar day (`pickedDate`, yyyy-MM-dd); when the slot falls on another
  * date in the display zone, e.g. Los Angeles afternoons seen from India,

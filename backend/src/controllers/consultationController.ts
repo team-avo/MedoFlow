@@ -17,29 +17,47 @@ import * as formService from '../services/formService'
 // Scope helpers
 // ---------------------------------------------------------------------------
 
+/**
+ * Throw an API error with a machine-readable code.
+ *
+ * Mirrors the helper in consultationService. Kept local on purpose: unifying the
+ * three error-throwing idioms in this codebase (createApiError, throwApi, and a
+ * bare `new Error` with statusCode pinned on) is worth doing, but not inside a
+ * branch whose diff has to be read for behaviour changes.
+ */
+function throwApi(message: string, statusCode: number, code?: string): never {
+  const err = new Error(message) as ApiError
+  err.statusCode = statusCode
+  if (code) err.code = code
+  throw err
+}
+
 async function providerScope(req: Request): Promise<{ providerId: string; clinicId: string }> {
   const user = req.user
   if (!user) {
-    const err = new Error('Authentication required') as ApiError
-    err.statusCode = 401
-    throw err
+    throwApi('Authentication required', 401, 'unauthorized')
   }
   const clinicId =
     (req.body as { clinicId?: string } | undefined)?.clinicId ||
     (req.query?.clinicId as string) ||
     user.clinicId
   if (!clinicId) {
-    const err = new Error('Clinic context required') as ApiError
-    err.statusCode = 400
-    throw err
+    throwApi('Clinic context required', 400, 'validation_error')
   }
   const provider = await prisma.provider.findFirst({
     where: { userId: user.id, clinicId },
   })
   if (!provider) {
-    const err = new Error('Provider not found for this clinic') as ApiError
-    err.statusCode = 403
-    throw err
+    // An owner or platform admin reaches this line because `authorize` lets
+    // SUPER_ADMIN and PLATFORM_ADMIN past any role check. The 403 is correct -- a
+    // ConsultationSession is keyed on providerId and there is nothing to key this
+    // account to -- but it needs a code the room page can branch on, and a
+    // sentence written for a clinician rather than for a developer.
+    throwApi(
+      'Your account is not set up as a clinician at this clinic, so it cannot open a consultation room. Ask an administrator to link your account to a provider profile.',
+      403,
+      'no_provider_profile'
+    )
   }
   return { providerId: provider.id, clinicId }
 }

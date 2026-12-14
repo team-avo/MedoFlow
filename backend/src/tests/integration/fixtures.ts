@@ -192,3 +192,55 @@ export const slot = (offsetDays: number, hourUtc: number, minutes = 30) => {
     endTime: new Date(start.getTime() + minutes * 60_000).toISOString(),
   }
 }
+
+/**
+ * The same clinic, but with realistic opening hours.
+ *
+ * `createClinicFixture` opens 00:00-23:59 on all seven weekdays, which is what
+ * every other suite depends on and must not change -- but it also means no
+ * existing suite can prove that the booking path refuses a time the clinician
+ * does not work. This narrows the hours afterwards instead, so the working-hours
+ * cases have a clinic that is actually shut sometimes.
+ *
+ * The fixture location is UTC, so the weekday numbers here are UTC weekdays.
+ */
+export async function createNarrowHoursFixture(
+  label: string,
+  opts: { weekdays?: number[]; startTime?: string; endTime?: string } = {}
+): Promise<ClinicFixture> {
+  const fixture = await createClinicFixture(label)
+  const { weekdays = [1, 2, 3, 4, 5], startTime = '09:00', endTime = '17:00' } = opts
+
+  await adminDb.providerAvailability.deleteMany({
+    where: { providerId: fixture.providerId },
+  })
+  for (const weekday of weekdays) {
+    await adminDb.providerAvailability.create({
+      data: {
+        providerId: fixture.providerId,
+        locationId: fixture.locationId,
+        weekday,
+        startTime,
+        endTime,
+      },
+    })
+  }
+  return fixture
+}
+
+/**
+ * The next occurrence of `weekday` (0 = Sunday) strictly in the future, at a
+ * given UTC time, so a case can name "the next Sunday" without arithmetic.
+ */
+export const nextWeekdayAt = (weekday: number, hourUtc: number, minute = 0, minutes = 30) => {
+  const d = new Date()
+  d.setUTCHours(hourUtc, minute, 0, 0)
+  // Strictly in the future, so a refusal is never really the past-start rule.
+  do {
+    d.setUTCDate(d.getUTCDate() + 1)
+  } while (d.getUTCDay() !== weekday)
+  return {
+    startTime: d.toISOString(),
+    endTime: new Date(d.getTime() + minutes * 60_000).toISOString(),
+  }
+}

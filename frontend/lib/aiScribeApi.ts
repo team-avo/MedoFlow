@@ -235,13 +235,27 @@ export interface ApproveInput {
   patientSummary?: PatientSummary
 }
 
+/**
+ * What the approve response says about the follow-up it booked.
+ *
+ * Modelled as the union the backend actually returns: bookProposal answers
+ * either with the booked appointment (and whether the patient could be told) or
+ * with an error, and aiScribeService passes it through untouched.
+ */
+export type ApprovedFollowUp = { appointmentId: string; notified?: boolean } | { error: string }
+
+export type ApprovedSession = AIScribeSession & {
+  rxCart?: RxCartResult | null
+  followUp?: ApprovedFollowUp | null
+}
+
 export const approveSession = async (
   sessionId: string,
   input: ApproveInput = {}
-): Promise<AIScribeSession & { rxCart?: RxCartResult | null }> => {
+): Promise<ApprovedSession> => {
   const { data } = await api.post<{
     success: boolean
-    data: { session: AIScribeSession & { rxCart?: RxCartResult | null } }
+    data: { session: ApprovedSession }
   }>(`/ai-scribe/session/${sessionId}/approve`, input)
   return data.data.session
 }

@@ -158,6 +158,26 @@ describe('a fresh clinic with no website', () => {
     const serviceId = service.body.data.service.id as string
     const providerId = me.body.data.user.provider.id as string
 
+    // Onboarding gives a new owner-doctor the default Mon-Fri 09:00-17:00
+    // (ownerProviderService.DEFAULT_WEEKDAY_HOURS), and booking now enforces
+    // those hours. This suite books a walk-in two minutes from now, so without
+    // this it would fail every weekend and every weekday outside 9-5 in the
+    // clinic's zone. Opening the hours is what a real owner does in Settings
+    // before taking a walk-in, and it keeps the booking below on the plain
+    // path: no override flag, so the step still proves that an ordinary staff
+    // booking succeeds. A null locationId counts for every location, which is
+    // how findProviderHoursConflict reads these rows.
+    await adminDb.providerAvailability.deleteMany({ where: { providerId } })
+    await adminDb.providerAvailability.createMany({
+      data: [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({
+        providerId,
+        locationId: null,
+        weekday,
+        startTime: '00:00',
+        endTime: '23:59',
+      })),
+    })
+
     // ── a. A walk-in patient, booked now by the owner ──
     const patientEmail = `walkin.${sub}@example.test`
     const patient = await call('/patients', {

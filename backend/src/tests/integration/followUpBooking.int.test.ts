@@ -174,6 +174,10 @@ describe('the proposal the scribe produces', () => {
     // visit: a note written the next morning must still get a usable hold.
     expect(hold.expiresAt.getTime() - Date.now()).toBeGreaterThan(60 * 60 * 1000)
     expect(hold.status).toBe('ACTIVE')
+    // A clinician agreeing a follow-up inside a consultation. Every
+    // authenticated hold used to be filed as PUBLIC, because the insert left the
+    // column out and took the schema default.
+    expect(hold.bookingSource).toBe('PROVIDER')
   })
 
   it('proposes a date about the agreed interval after the visit', async () => {

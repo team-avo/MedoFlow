@@ -15,6 +15,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "test:tz": "TZ=Asia/Kolkata vitest run tests/unit/calendarWindow.test.ts tests/unit/timezoneKeys.test.ts tests/unit/consultationAccess.test.ts",
     "test:e2e": "playwright test",
     "audit:prod": "node scripts/audit-frontend.js",
     "test:e2e:serve": "node scripts/e2e-server.js 4310"

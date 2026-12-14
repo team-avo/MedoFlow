@@ -176,6 +176,12 @@ jobs:
           NEXT_PUBLIC_API_URL: http://127.0.0.1:3999
           # The e2e app origin: clinic hosts bounce through it (booking-handoff.spec).
           NEXT_PUBLIC_APP_URL: http://127.0.0.1:4310
+          # The clinic's display zone is inlined at build time, and this build is
+          # a separate step (E2E_SKIP_BUILD=1 means Playwright never builds), so
+          # playwright.config.ts cannot reach it. Unset, it fell back to the
+          # runner's system zone, which made the calendar's zone handling
+          # untestable. calendar-timezone.spec.ts needs it pinned.
+          NEXT_PUBLIC_DISPLAY_TIMEZONE: UTC
         run: pnpm run build
       - name: Install Playwright Chromium
         run: pnpm exec playwright install --with-deps chromium

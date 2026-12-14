@@ -13,6 +13,7 @@
  *    detected products are confirmed.
  */
 import { lastSendKey } from '@/lib/rxCartApi'
+import { followUpNotifyKey } from '@/lib/followUpApi'
 import React from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -164,6 +165,11 @@ export function ScribeReviewPanel({
       onSessionChange({ ...session, ...approved })
       // CTO-32/33: what was not stocked, and the patient's checkout link.
       if (approved.rxCart) queryClient.setQueryData(lastSendKey(session.id), approved.rxCart)
+      // Whether the patient could actually be told about the follow-up. Set
+      // before the invalidate below, so the panel re-reads with it in hand.
+      if (approved.followUp && 'appointmentId' in approved.followUp) {
+        queryClient.setQueryData(followUpNotifyKey(session.id), approved.followUp.notified ?? null)
+      }
       queryClient.invalidateQueries({ queryKey: ['rx-cart', 'proposal'] })
       queryClient.invalidateQueries({ queryKey: ['follow-up', 'proposal'] })
       queryClient.invalidateQueries({ queryKey: ['visit-history', session.visitRecordId] })

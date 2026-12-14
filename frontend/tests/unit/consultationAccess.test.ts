@@ -4,7 +4,12 @@
  * about the clinic's calendar, not the machine running the tests.
  */
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
-import { canOpenConsultation, consultationClosedReason } from '@/lib/consultationAccess'
+import {
+  canOpenConsultation,
+  canStartScribe,
+  consultationClosedReason,
+  scribeBlockedReason,
+} from '@/lib/consultationAccess'
 
 const visit = (startTime: string, status = 'CONFIRMED') => ({ startTime, status })
 const at = (iso: string) => new Date(iso)
@@ -107,5 +112,70 @@ describe('consultationClosedReason', () => {
 
   it('says nothing while the appointment is still loading', () => {
     expect(consultationClosedReason(null)).toBeNull()
+  })
+})
+
+describe('canStartScribe', () => {
+  const mine = 'prov-1'
+  const visitFor = (startTime: string, status = 'CONFIRMED', providerId = mine) => ({
+    startTime,
+    status,
+    provider: { id: providerId },
+  })
+
+  it('offers a scribe on the clinician own confirmed visit today', () => {
+    expect(
+      canStartScribe(visitFor('2026-12-14T09:00:00.000Z'), mine, at('2026-12-14T15:00:00.000Z'))
+    ).toBe(true)
+  })
+
+  it('refuses a visit whose day has passed, which is the defect', () => {
+    // The appointments list spans any range the user picks, so it really did
+    // offer "Start scribe" on a visit from last month and then dead-end.
+    expect(
+      canStartScribe(visitFor('2026-12-13T09:00:00.000Z'), mine, at('2026-12-14T09:00:00.000Z'))
+    ).toBe(false)
+    expect(
+      scribeBlockedReason(
+        visitFor('2026-12-13T09:00:00.000Z'),
+        mine,
+        at('2026-12-14T09:00:00.000Z')
+      )
+    ).toMatch(/This visit has passed/)
+  })
+
+  it('refuses another clinician visit, and says so', () => {
+    const other = visitFor('2026-12-14T09:00:00.000Z', 'CONFIRMED', 'prov-2')
+    expect(canStartScribe(other, mine, at('2026-12-14T09:00:00.000Z'))).toBe(false)
+    expect(scribeBlockedReason(other, mine, at('2026-12-14T09:00:00.000Z'))).toMatch(
+      /Only the clinician on an appointment/
+    )
+  })
+
+  it('refuses a COMPLETED visit even today, unlike canOpenConsultation', () => {
+    // Deliberate asymmetry, pinned so it is not "fixed" into an alias: opening a
+    // room is a read-ish act, but starting a scribe BEGINS A RECORDING, and a
+    // second session over a finished note is a data problem.
+    const done = visitFor('2026-12-14T09:00:00.000Z', 'COMPLETED')
+    expect(canOpenConsultation(done, at('2026-12-14T15:00:00.000Z'))).toBe(true)
+    expect(canStartScribe(done, mine, at('2026-12-14T15:00:00.000Z'))).toBe(false)
+    expect(scribeBlockedReason(done, mine, at('2026-12-14T15:00:00.000Z'))).toMatch(
+      /must be confirmed/
+    )
+  })
+
+  it('refuses when the viewer has no provider profile at all', () => {
+    expect(canStartScribe(visitFor('2026-12-14T09:00:00.000Z'), null)).toBe(false)
+    // Nothing to explain to someone who is not a clinician: no button is shown.
+    expect(scribeBlockedReason(visitFor('2026-12-14T09:00:00.000Z'), null)).toBeNull()
+  })
+
+  it('reads the day in the clinic zone, not the viewer one', () => {
+    vi.stubEnv('NEXT_PUBLIC_DISPLAY_TIMEZONE', 'Asia/Kolkata')
+    // 20:00 UTC is already the next morning in Kolkata, so a visit timestamped
+    // on the 15th is "today" for a clinic there while the 14th has passed.
+    const now = at('2026-12-14T20:00:00.000Z')
+    expect(canStartScribe(visitFor('2026-12-15T04:00:00.000Z'), mine, now)).toBe(true)
+    expect(canStartScribe(visitFor('2026-12-14T04:00:00.000Z'), mine, now)).toBe(false)
   })
 })
