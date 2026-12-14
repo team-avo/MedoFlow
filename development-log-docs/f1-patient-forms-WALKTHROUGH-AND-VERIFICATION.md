@@ -651,3 +651,27 @@ postgresql://medoflow_app:ci_app_password@localhost:5432/medoflow_ci/forms/open?
 **Left alone, deliberately:** the `FRONTEND_URL || APP_URL` fallback in all seven services. It is pre-existing, it reaches well beyond F1, and whether `APP_URL` should be a fallback at all is the owner's call. It is in §9 as a known limit with the evidence above.
 
 **The lesson worth keeping:** every local gate passed because a developer machine happens to have neither variable set. CI had one of them set to something that was never a web address, and the fallback took it without question. A fallback chain that accepts any string will eventually be handed the wrong one.
+
+### 15.1 The second run: the secret scan
+
+With the link fix in place the integration suites passed in CI, and the backend gate
+failed one step later instead, on **Secret scan (git history)**: `leaks found: 4`.
+
+| Commit    | File                                                       | Line | Value                                                            |
+| --------- | ---------------------------------------------------------- | ---- | ---------------------------------------------------------------- |
+| `b24a1b4` | `frontend/tests/components/f1PatientForms.test.tsx`        | 285  | `Synthetic-Pass-2026`                                            |
+| `66148c6` | `backend/src/tests/integration/f1PatientForms.int.test.ts` | 689  | `Synthetic-Walkin-2026`                                          |
+| `66148c6` | `backend/src/tests/integration/f1PatientForms.int.test.ts` | 1121 | `Synthetic-Invite-2026` (twice, as password and confirmPassword) |
+
+All four are made-up fixture passwords for the suites, matched by gitleaks'
+`generic-api-key` rule on entropy alone. They are the same class of false positive the
+repository already allow-lists for `rateLimit.int.test.ts` and `helpers.ts`, so they were
+added to `.gitleaksignore` the same way: one commit-scoped fingerprint each, under a
+comment giving the reason.
+
+Verified locally with the same tool and the same commit range CI uses
+(`gitleaks detect --log-opts="--no-merges --first-parent <base>^..HEAD"`), both ways:
+**4 leaks** with the entries removed, **no leaks found** with them in place.
+
+Worth noting against §15's lesson: this one could not have been caught by any local test,
+only by running the scanner itself. It is now a one-line local check before a push.
