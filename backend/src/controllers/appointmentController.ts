@@ -16,6 +16,8 @@ type CreateAppointmentBody = Omit<appointmentService.CreateAppointmentData, 'pat
   patientPackageId?: string
   bookingSource?: 'WALK_IN' | 'PHONE'
   collectAtDesk?: boolean
+  allowPastStart?: boolean
+  allowOutsideHours?: boolean
 }
 
 /**
@@ -30,6 +32,7 @@ export function bookingSourceFor(
   if (role === 'PATIENT') return BookingSource.PATIENT_PORTAL
   if (requested === 'WALK_IN') return BookingSource.WALK_IN
   if (requested === 'PHONE') return BookingSource.PHONE
+  if (role === 'PROVIDER') return BookingSource.PROVIDER
   return BookingSource.FRONT_DESK
 }
 
@@ -99,6 +102,8 @@ export const create = asyncHandler(
       patientPackageId,
       bookingSource: requestedSource,
       collectAtDesk,
+      allowPastStart,
+      allowOutsideHours,
       ...rest
     } = body as CreateAppointmentBody
     const resolvedPatientId = resolveBookingPatientId(req, patientId)
@@ -116,6 +121,10 @@ export const create = asyncHandler(
         bookingSource: bookingSourceFor(req.user!.role, requestedSource),
         staffBooking,
         collectAtDesk: staffBooking && collectAtDesk === true,
+        // Both overrides are gated on the role here, so a patient token asking
+        // for them is simply ignored rather than refused.
+        allowPastStart: staffBooking && allowPastStart === true,
+        allowOutsideHours: staffBooking && allowOutsideHours === true,
       }
     )
     successResponse(res, 201, 'Appointment created', result)
@@ -303,6 +312,9 @@ export const createHold = asyncHandler(
       endTime: new Date(body.endTime),
       ...(body.patientId ? { patientId: body.patientId } : {}),
       performedById: req.user!.id,
+      // Derived from the session role, never read from the body: a patient token
+      // must not be able to file its hold as a front-desk or provider booking.
+      bookingSource: bookingSourceFor(req.user!.role),
       ...(body.holdUntil ? { expiresAt: new Date(body.holdUntil) } : {}),
     })
     successResponse(res, 201, 'Slot hold created', { hold })

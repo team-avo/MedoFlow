@@ -42,6 +42,8 @@ import {
   ShieldX,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+// The room header must agree with the calendar: both read the clinic's zone.
+import { formatDateTime } from '@/lib/timezone'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -444,20 +446,31 @@ export default function ConsultationRoomPage() {
 
   if (error && !session) {
     // F3.2: this used to be a red box headed "Error" with the raw string and
-    // one Go Back button, a dead end. Two of the three ways to land here are
+    // one Go Back button, a dead end. Three of the four ways to land here are
     // ordinary, explainable situations, not faults: the appointment is another
-    // clinician's, or its consultation day has passed. Both get a plain
-    // heading and a way onward to the visit itself.
+    // clinician's, its consultation day has passed, or the signed-in account is
+    // not a clinician at all. Each gets a plain heading and a way onward to the
+    // visit itself.
+    //
+    // Matched on the explicit code only. Deliberately NOT on status 404 or on
+    // the message text: appointmentController throws a code-less 404 reading
+    // "Provider profile not found" for an unrelated situation, and sniffing
+    // messages is how this block ends up with four overlapping conditions.
     const isAnotherClinician = error.code === 'forbidden'
     const isClosedWindow = error.code === 'consultation_window_closed'
-    const expected = isAnotherClinician || isClosedWindow
+    // An owner or platform admin with no Provider row of their own. They get
+    // here because authorize lets SUPER_ADMIN past any role check.
+    const isNoProviderProfile = error.code === 'no_provider_profile'
+    const expected = isAnotherClinician || isClosedWindow || isNoProviderProfile
     const heading = isAnotherClinician
       ? error.providerName
         ? `This appointment is ${error.providerName}'s`
         : 'This appointment is another clinician’s'
       : isClosedWindow
         ? 'This consultation has closed'
-        : 'Error'
+        : isNoProviderProfile
+          ? 'This account does not treat patients'
+          : 'Error'
 
     return (
       <PageContainer>
@@ -520,20 +533,30 @@ export default function ConsultationRoomPage() {
             ? 'This visit’s recording has already finished.'
             : null
 
+  // The note's own state outranks consent here. Consent governs what may be
+  // RECORDED, so it is the right thing to show while nothing has been captured
+  // -- but once a draft exists, saying "Awaiting consent" beside a finished
+  // SOAP note makes the page contradict itself. The demo conversation
+  // (POST /ai-scribe/session/:id/simulate) produces exactly that: it writes a
+  // DRAFT_GENERATED session and deliberately never touches consentStatus,
+  // because consent is a record of something a patient actually did and the
+  // demo must not forge one. That a demo draft is synthetic is said where it
+  // matters -- the toast on loading it, and the review screen's provenance
+  // line -- so this chip's job is to report the note, not consent.
   const overallStatusLabel = videoActive
     ? 'Live call'
     : recorder.isRecording
       ? 'Recording'
-      : session.consentStatus === 'PENDING'
-        ? 'Awaiting consent'
-        : session.consentStatus === 'DECLINED'
-          ? 'Consent declined'
-          : scribeStatus === 'APPROVED'
-            ? 'Approved'
-            : scribeStatus === 'DRAFT_GENERATED' || scribeStatus === 'EDITED'
-              ? 'Draft ready'
-              : scribeStatus === 'TRANSCRIBING' || session.recordingStatus === 'STORED'
-                ? 'AI drafting'
+      : scribeStatus === 'APPROVED'
+        ? 'Approved'
+        : scribeStatus === 'DRAFT_GENERATED' || scribeStatus === 'EDITED'
+          ? 'Draft ready'
+          : scribeStatus === 'TRANSCRIBING' || session.recordingStatus === 'STORED'
+            ? 'AI drafting'
+            : session.consentStatus === 'PENDING'
+              ? 'Awaiting consent'
+              : session.consentStatus === 'DECLINED'
+                ? 'Consent declined'
                 : 'Ready to start'
 
   return (
@@ -569,7 +592,7 @@ export default function ConsultationRoomPage() {
               <p className="max-w-xl text-sm leading-relaxed text-white/70 sm:text-base">
                 {session.patient?.name ?? 'Patient'}
                 {session.appointment?.startTime
-                  ? ` · ${new Date(session.appointment.startTime).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}`
+                  ? ` · ${formatDateTime(session.appointment.startTime)}`
                   : ''}
               </p>
             </div>
@@ -825,11 +848,18 @@ export default function ConsultationRoomPage() {
                             ? 'Ready to transcribe'
                             : caps && !caps.available
                               ? 'Not set up on this server'
-                              : session.consentStatus === 'GRANTED'
-                                ? 'Ready to record'
-                                : session.consentStatus === 'DECLINED'
-                                  ? 'Consent declined'
-                                  : 'Consent required'}
+                              : // Same reason as overallStatusLabel: a session
+                                // that already has a draft is not waiting on
+                                // consent to record, it is done recording.
+                                scribeStatus === 'APPROVED' ||
+                                  scribeStatus === 'DRAFT_GENERATED' ||
+                                  scribeStatus === 'EDITED'
+                                ? 'Draft already captured'
+                                : session.consentStatus === 'GRANTED'
+                                  ? 'Ready to record'
+                                  : session.consentStatus === 'DECLINED'
+                                    ? 'Consent declined'
+                                    : 'Consent required'}
                   </p>
                 </div>
               </div>
@@ -974,10 +1004,7 @@ export default function ConsultationRoomPage() {
                     Scheduled
                   </label>
                   <p className="mt-0.5 text-sm text-slate-800">
-                    {new Date(session.appointment.startTime).toLocaleString('en-US', {
-                      dateStyle: 'medium',
-                      timeStyle: 'short',
-                    })}
+                    {formatDateTime(session.appointment.startTime)}
                   </p>
                 </div>
               )}

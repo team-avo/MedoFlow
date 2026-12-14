@@ -32,6 +32,20 @@ export interface FollowUpSlot {
   timezone: string
 }
 
+/**
+ * Whether the patient was actually told, for the seconds after approval.
+ *
+ * The backend knows: notify() reports which channel carried the message, and a
+ * channel of 'log' means nothing was sent. That truth reaches the approve
+ * response as session.followUp.notified, and this is where the panel reads it.
+ *
+ * Deliberately a cache key rather than a column: the value is only interesting
+ * immediately after approving, and adding a migration to the proposal model for
+ * one sentence is not worth it. Same idiom as `lastSendKey` in lib/rxCartApi.
+ */
+export const followUpNotifyKey = (sessionId: string) =>
+  ['follow-up', 'notified', sessionId] as const
+
 export const getFollowUpProposal = async (sessionId: string): Promise<FollowUpProposal | null> => {
   const { data } = await api.get(`/follow-ups/sessions/${sessionId}/proposal`)
   return data.data.proposal as FollowUpProposal | null

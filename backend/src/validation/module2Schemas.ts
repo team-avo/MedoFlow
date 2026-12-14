@@ -75,6 +75,14 @@ export const appointmentCreateSchema = {
     bookingSource: z.enum(['WALK_IN', 'PHONE']).optional(),
     /** Staff bookings: a prepay service is paid at the desk instead of online. */
     collectAtDesk: z.boolean().optional(),
+    /**
+     * Staff only, and audited: record a visit whose start time has passed.
+     * Ignored for a PATIENT caller, so a patient token cannot grant it to
+     * itself -- the controller gates both of these on the session role.
+     */
+    allowPastStart: z.boolean().optional(),
+    /** Staff only, and audited: book outside the clinician's weekly hours. */
+    allowOutsideHours: z.boolean().optional(),
   }),
 }
 

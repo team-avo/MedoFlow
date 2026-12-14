@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client'
+import { BookingSource, Prisma } from '@prisma/client'
 import { DateTime } from 'luxon'
 import prisma from '../config/prisma'
 import type { ApiError } from '../types/errors'
@@ -33,6 +33,13 @@ export interface CreateSlotHoldInput {
    * and approve the note.
    */
   expiresAt?: Date
+  /**
+   * Who is taking this slot out of circulation. The PUBLIC default exists for
+   * the public booking page and nothing else; every authenticated caller is
+   * expected to pass one, derived from the session role rather than accepted
+   * from the request body.
+   */
+  bookingSource?: BookingSource
 }
 
 /**
@@ -128,6 +135,11 @@ export const createSlotHold = async (input: CreateSlotHoldInput) => {
         endTime: input.endTime,
         patientId: input.patientId ?? null,
         expiresAt,
+        // Written explicitly rather than left to the schema default: leaning on
+        // that default is exactly how every authenticated hold came to be filed
+        // as PUBLIC, and an explicit value puts the column in front of the next
+        // person to read this insert.
+        bookingSource: input.bookingSource ?? BookingSource.PUBLIC,
         status: 'ACTIVE',
       },
     })

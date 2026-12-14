@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { layoutOverlaps, getDayRange, getNextDay, getPrevDay } from '@/lib/calendarUtils'
+import { layoutOverlaps, getDayRange } from '@/lib/calendarUtils'
+import { addDaysToDateKey } from '@/lib/timezone'
 
 /** Minimal shape `layoutOverlaps` works on. */
 const apt = (id: string, start: string, end: string) => ({
@@ -91,23 +92,17 @@ describe('layoutOverlaps', () => {
 })
 
 describe('getDayRange', () => {
-  it('spans one local midnight to the next', () => {
-    const { start, end } = getDayRange(new Date(2026, 11, 14, 15, 30))
-    expect(start.getHours()).toBe(0)
-    expect(start.getMinutes()).toBe(0)
+  // The zone-aware behaviour lives in tests/unit/calendarWindow.test.ts, which
+  // stubs a display zone deliberately different from the runner's. Here we only
+  // pin the shape: a day is a date key, and the window is half-open.
+  it('spans one clinic midnight up to, but not including, the next', () => {
+    const { start, end } = getDayRange('2026-12-14')
+    expect(end.getTime()).toBeGreaterThan(start.getTime())
     expect(end.getTime() - start.getTime()).toBe(24 * 60 * 60 * 1000)
-    expect(start.getDate()).toBe(14)
-    expect(end.getDate()).toBe(15)
   })
 
-  it('does not mutate the date it is given', () => {
-    const d = new Date(2026, 11, 14, 15, 30)
-    getDayRange(d)
-    expect(d.getHours()).toBe(15)
-  })
-
-  it('steps a day at a time across a month boundary', () => {
-    expect(getNextDay(new Date(2026, 11, 31, 9, 0)).getMonth()).toBe(0)
-    expect(getPrevDay(new Date(2027, 0, 1, 9, 0)).getMonth()).toBe(11)
+  it('steps a day at a time across a month and a year boundary', () => {
+    expect(addDaysToDateKey('2026-12-31', 1)).toBe('2027-01-01')
+    expect(addDaysToDateKey('2027-01-01', -1)).toBe('2026-12-31')
   })
 })

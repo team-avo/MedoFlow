@@ -56,7 +56,10 @@ export const getCalendarAppointments = async (
   return data.data.appointments
 }
 
-/** `Dr. Lastname`, or a fallback when the doctor is missing. */
-export const calendarProviderLabel = (
-  provider: { firstName: string; lastName: string } | null | undefined
-): string => (provider ? `Dr. ${provider.lastName}` : 'Unassigned')
+/**
+ * `Dr. Lastname`, or a fallback when the doctor is missing.
+ *
+ * Re-exported from lib/providerLabel so the grid's many call sites stay put
+ * while every surface shares one wording.
+ */
+export { providerLabel as calendarProviderLabel } from '@/lib/providerLabel'

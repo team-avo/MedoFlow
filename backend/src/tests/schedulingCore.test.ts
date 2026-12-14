@@ -161,3 +161,56 @@ test('provider approval is the next appointment status only after payment clears
     paymentStatus: PaymentStatus.NONE,
   })
 })
+
+/**
+ * The booking path now depends on isSlotWithinSchedules (via
+ * availabilityService.findProviderHoursConflict), so its edges are worth pinning
+ * rather than leaving to the slot-grid tests above.
+ */
+describe('isSlotWithinSchedules, as the booking path uses it', () => {
+  const day = '2026-12-16'
+  const tz = 'UTC'
+  const at = (time: string) => new Date(`${day}T${time}:00.000Z`)
+  const within = (
+    start: string,
+    end: string,
+    schedules: Array<{ startTime: string; endTime: string }>
+  ) => isSlotWithinSchedules({ date: day, timezone: tz, start: at(start), end: at(end), schedules })
+
+  const nineToFive = [{ startTime: '09:00', endTime: '17:00' }]
+
+  it('accepts a slot inside a shift', () => {
+    expect(within('10:00', '10:30', nineToFive)).toBe(true)
+  })
+
+  it('accepts a slot that exactly fills the shift', () => {
+    expect(within('09:00', '17:00', nineToFive)).toBe(true)
+  })
+
+  it('refuses a slot that runs one minute past the shift', () => {
+    expect(within('16:30', '17:01', nineToFive)).toBe(false)
+  })
+
+  it('refuses a slot that starts before the shift opens', () => {
+    expect(within('08:30', '09:30', nineToFive)).toBe(false)
+  })
+
+  it('refuses everything when the clinician has no shift that day', () => {
+    // This is the Sunday case: an empty schedule list, which the old code path
+    // turned into an empty slot list that nothing downstream noticed.
+    expect(within('10:00', '10:30', [])).toBe(false)
+  })
+
+  it('refuses a slot spanning the gap between two shifts, which is correct', () => {
+    // A clinician working 09:00-12:00 and 13:00-17:00 is at lunch at 12:30, so a
+    // visit from 11:30 to 13:30 is engulfed by neither shift. Pinned so nobody
+    // "fixes" engulfment into a mere overlap check.
+    const split = [
+      { startTime: '09:00', endTime: '12:00' },
+      { startTime: '13:00', endTime: '17:00' },
+    ]
+    expect(within('11:30', '13:30', split)).toBe(false)
+    expect(within('11:00', '11:45', split)).toBe(true)
+    expect(within('13:15', '14:00', split)).toBe(true)
+  })
+})

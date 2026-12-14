@@ -10,8 +10,9 @@
  * location and a time from real availability, or press "Walk-in, now" for the
  * next free time today. A prepay service can be marked "collect at desk".
  */
-import React, { useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import React, { useEffect, useMemo, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { cn } from '@/lib/utils'
 import { Copy, UserPlus, Zap } from 'lucide-react'
 import {
   Dialog,
@@ -24,7 +25,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { dateKeyInZone, formatSlotTime } from '@/lib/timezone'
-import { getClinicPatients, contactLabel } from '@/lib/patientApi'
+import { getClinicPatients, contactLabel, type ClinicPatient } from '@/lib/patientApi'
 import {
   createClinicPatient,
   createStaffAppointment,
@@ -80,6 +81,7 @@ export function NewAppointmentDialog({
   // A new patient's invite link, kept if the booking itself then fails.
   const [pendingInvite, setPendingInvite] = useState<string | null>(null)
 
+  const queryClient = useQueryClient()
   const { data: patients = [] } = useQuery({
     queryKey: ['clinic-patients'],
     queryFn: getClinicPatients,
@@ -127,8 +129,24 @@ export function NewAppointmentDialog({
     )
   }, [patients, patientQuery])
 
+  // The filter was correct but invisible: every result lived inside a closed
+  // <select>, so typing a name changed nothing on screen and a search that
+  // matched nothing looked identical to one that matched everything. When the
+  // search narrows to a single patient, pick them, but only while nothing in
+  // the list is already chosen, so this never overrides a deliberate choice.
+  const soleMatch = filteredPatients.length === 1 ? filteredPatients[0] : undefined
+  const selectionVisible = filteredPatients.some((p) => p.id === patientId)
+  useEffect(() => {
+    if (soleMatch && !selectionVisible) setPatientId(soleMatch.id)
+  }, [soleMatch, selectionVisible])
+
   const newPatientValid =
     newName.trim().length >= 2 && (newEmail.trim().length > 0 || newPhone.trim().length > 0)
+  // The invite goes by email only, and the backend quietly skips it when there
+  // is none -- so a ticked box with no email promised something that never
+  // happened. The control now says what it will actually do.
+  const hasEmail = newEmail.trim().length > 0
+  const willInvite = sendInvite && hasEmail
   const patientReady = patientMode === 'existing' ? !!patientId : newPatientValid
   const canSubmit = patientReady && !!effectiveProviderId && !!serviceId && !!slot && !submitting
 
@@ -190,9 +208,28 @@ export function NewAppointmentDialog({
           name: newName.trim(),
           email: newEmail.trim() || undefined,
           phone: newPhone.trim() || undefined,
-          sendInvite,
+          sendInvite: willInvite,
         })
         resolvedPatientId = created.patient.id
+        // The roster is cached for 60s and was never invalidated anywhere, so a
+        // patient created here was missing from the list the next time the
+        // dialog opened. Insert optimistically AND invalidate: the insert makes
+        // them appear now, the invalidate stops the stale list being reused.
+        queryClient.setQueryData<ClinicPatient[]>(['clinic-patients'], (old) =>
+          old
+            ? [
+                {
+                  id: created.patient.id,
+                  name: created.patient.name,
+                  // The roster type carries a plain string; a patient created
+                  // with only a phone has no email.
+                  email: created.patient.email ?? '',
+                },
+                ...old,
+              ]
+            : old
+        )
+        void queryClient.invalidateQueries({ queryKey: ['clinic-patients'] })
         invite = created.inviteLink
         setPendingInvite(created.inviteLink)
         // Keep the patient selected if the booking itself fails below.
@@ -295,12 +332,29 @@ export function NewAppointmentDialog({
               </div>
               {patientMode === 'existing' ? (
                 <div className="grid gap-2 sm:grid-cols-2">
-                  <Input
-                    aria-label="Search patients"
-                    placeholder="Search by name or email"
-                    value={patientQuery}
-                    onChange={(e) => setPatientQuery(e.target.value)}
-                  />
+                  <div className="space-y-1">
+                    <Input
+                      aria-label="Search patients"
+                      placeholder="Search by name or email"
+                      value={patientQuery}
+                      onChange={(e) => setPatientQuery(e.target.value)}
+                    />
+                    {patientQuery.trim().length > 0 && (
+                      <p
+                        className={cn(
+                          'text-xs',
+                          filteredPatients.length === 0 ? 'text-amber-700' : 'text-slate-500'
+                        )}
+                        role="status"
+                      >
+                        {filteredPatients.length === 0
+                          ? 'No patients match that search.'
+                          : filteredPatients.length === 1
+                            ? '1 match, selected below.'
+                            : `${filteredPatients.length} matches`}
+                      </p>
+                    )}
+                  </div>
                   <select
                     id="appt-patient"
                     aria-label="Patient"
@@ -346,10 +400,13 @@ export function NewAppointmentDialog({
                   <label className="flex items-center gap-2 text-xs text-slate-600 sm:col-span-3">
                     <input
                       type="checkbox"
-                      checked={sendInvite}
+                      checked={willInvite}
+                      disabled={!hasEmail}
                       onChange={(e) => setSendInvite(e.target.checked)}
                     />
-                    Send an account invite (email only; you can also copy the link)
+                    {hasEmail
+                      ? 'Send an account invite (you can also copy the link)'
+                      : 'Send an account invite (add an email to send one)'}
                   </label>
                 </div>
               )}
@@ -358,13 +415,25 @@ export function NewAppointmentDialog({
             {/* F3.3: service, clinician and time follow the patient rather
                 than sitting there inert, so the dialog reads as one order of
                 business instead of a wall of empty selects. */}
-            {!patientReady ? (
+            {!patientReady && (
               <p className="rounded-md border border-dashed border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
                 {patientMode === 'existing'
                   ? 'Choose a patient, then pick a service, clinician and time.'
                   : 'Enter a name and an email or phone, then pick a service, clinician and time.'}
               </p>
-            ) : (
+            )}
+            {/* Always mounted and disabled until a patient is chosen, rather
+                than swapped in. These ~190 lines used to appear on the keystroke
+                that completed the patient's details, which moved everything
+                below the insertion point: the Location select landed under the
+                pointer and took a click meant for the invite checkbox above it.
+                One native `disabled` on the fieldset disables every control
+                inside, so nothing needs its own flag. Tailwind's `disabled:`
+                variant does not cascade, hence the explicit dimming. */}
+            <fieldset
+              disabled={!patientReady}
+              className={cn('space-y-4 border-0 p-0', !patientReady && 'opacity-60')}
+            >
               <>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
@@ -548,7 +617,7 @@ export function NewAppointmentDialog({
                   </label>
                 )}
               </>
-            )}
+            </fieldset>
 
             {error && (
               <p role="alert" className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">

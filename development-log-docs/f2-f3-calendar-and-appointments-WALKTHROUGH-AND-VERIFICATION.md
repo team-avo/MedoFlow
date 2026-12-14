@@ -381,51 +381,686 @@ I wrote the first RLS block from memory and got **four** things wrong, three of 
 
 ---
 
-## 11. Manual test guide
+## 11. Manual test guide (local stack, Docker)
 
-Local stack, seeded `@medoflow.test` accounts, password `test1234`.
+Everything in this section runs on your own machine: **Postgres and Redis in Docker**, the API and the Next app from this working tree, against a throwaway database seeded with `@medoflow.test` accounts. **Nothing here touches a deployed environment**, sends a real SMS or e-mail, or calls a paid AI vendor — the scribe runs on the built-in mock. Budget 20 minutes for setup and 30 for the walk.
 
-> **Before step 4.** A freshly seeded clinic has not finished its practice
-> application, so `onboardingRedirect` bounces the **owner** off every
-> `/dashboard/*` route to `/practice`. Either walk the three application steps
-> once, or stamp the tenant: `UPDATE "Tenant" SET "termsAcceptedAt" = now() WHERE
-id = '<your tenant>'`. The doctor and front-desk accounts are not affected.
+**What you are proving:**
 
-### F2 — the calendar
+- **F2** — a clinician opens **Calendar** from the sidebar and sees their own week; an admin or front desk sees every doctor and can filter to one; **two visits in the same slot both draw**; a visit starting off the hour draws; a consult that agrees a follow-up proposes a **held** slot; approving it books a real `CONFIRMED` appointment and queues a patient message carrying a cancel link; **View calendar** appears inside the scribe screen.
+- **F3** — every appointment names its clinician; the old "appointment belongs to another provider" error now **names the doctor** and offers a way forward; **New appointment** opens on two clear choices; a **past visit will not open** the consultation room.
 
-1. Sign in as **`doctor@medoflow.test`**. The sidebar has **Calendar** under Clinical. Open it.
-2. You land on **Week**. Switch to **Day**, use **‹** / **›** and **Today**. There is **no doctor selector** — a doctor only sees themselves.
-3. Click a visit. The appointment sheet opens, with reschedule and cancel as before.
-4. Sign in as **`admin@medoflow.test`** and open Calendar. There **is** a doctor selector, defaulting to **All doctors**, and each block names the clinician. Pick one doctor: the blocks narrow and the request carries `providerId`.
-5. Same as **`frontdesk@medoflow.test`**: the calendar is readable.
-6. **The collision check.** As admin, book two visits at the same time for **two different doctors**, each with a **different patient**. Open the calendar with the selector on **All doctors**: **both** must be drawn, side by side. Before this branch the second disappeared.
-   - It has to be two different doctors: the database has an exclusion constraint, `Appointment_provider_no_overlap`, so one doctor cannot hold two overlapping visits at all (you get a 409). And it has to be two different patients, or the second booking is refused with _"You already have another appointment during this time."_
-7. **The off-boundary check.** Book one at **09:15**. It must be visible. Before this branch it was not drawn at all.
-8. Visit `/dashboard/provider/calendar` directly: it should redirect to `/dashboard/calendar`.
+§11.1–11.8 build the stack. §11.9 onwards are the feature walks, each with a `Do / Expect` table for the browser plus a copy-paste **API / DB check** that proves the same thing underneath.
 
-### F2 — the follow-up
+### 11.1 Prerequisites
 
-9. As the doctor, open a **today** appointment → **Enter Consultation Room** → run a **demo scribe session** (the demo transcript agrees "I'll see you again in 4 days").
-10. On the review screen, below the detected products, the **Follow-up** panel shows **"Follow-up in 4 days"**, the sentence it came from, and a held time marked **Held for you**.
-11. Open the calendar in another tab: **that slot is no longer offered**, because it is held.
-12. Back on the review screen, press **Change time**, pick another slot. The time updates and **the confirmation tick clears itself** — a changed time needs a fresh confirmation.
-13. Try **Approve & send** without ticking: it is blocked, and says _"Confirm or remove the follow-up before approving"_.
-14. Tick **Book this follow-up and tell the patient**, then **Approve & send**.
-15. Check: the appointment exists on the calendar at that time, **CONFIRMED**; the panel now reads **"Follow-up booked for …"**; and the slot is no longer offered.
-16. With nothing configured, the message goes to the **`log` channel** — the API log shows `[Messaging] no channel configured. Not sent: Your next appointment at …`. **The body is never logged**, only the subject.
-17. **Remove instead.** On another session, press **Remove**. The panel says no follow-up will be booked, and the held slot **is offered again**.
-18. **"View calendar".** On the review screen's right rail, press **View calendar**: your day opens inline, read-only. Clicking a visit does nothing — deliberately, so you do not lose the draft. **Open full calendar** goes to `/dashboard/calendar`.
+| Need               | Version / note                                                                                     |
+| ------------------ | -------------------------------------------------------------------------------------------------- |
+| **Docker Desktop** | running — it hosts Postgres and Redis. Nothing else needs installing for the datastores.           |
+| **Node**           | 22.x (`node -v`)                                                                                   |
+| **pnpm**           | via corepack (`corepack pnpm -v`). The frontend is a pnpm workspace; the backend uses npm or pnpm. |
+| **This branch**    | `git switch feat/f2-f3-calendar-and-appointments` (or `development` after the merge)               |
+| **Dependencies**   | `pnpm install` at the repo root once                                                               |
 
-### F3 — the four things
+Use **one terminal per long-running process** — terminal A for the API, terminal B for the Next app, terminal C for the checks. Steps 11.2–11.6 all happen in terminal C (or A) and share the shell variables they set, so keep that terminal open.
 
-19. **F3.1.** `/dashboard/appointments` as the doctor, admin or front desk: there is a **Clinician** column reading `Dr. <lastname>` or **Unassigned**. The dashboard's "Today" card names the clinician too.
-20. **F3.3.** **New appointment**: it opens on two clear choices, **Select patient** and **Add new patient**. Service, clinician and time appear **only after** a patient is chosen. In Select patient, options show the email beside the name, so two patients with the same name are distinguishable. **Add new patient** takes a name and a contact and goes straight on.
-21. **F3.4.** Open **yesterday's** appointment as the doctor. The hero button reads **Consultation closed** and is inert; there is no "Enter Consultation Room"; an amber box says the visit has passed **and that you can still write the note up by hand**. Confirm the **AI Scribe** console is still reachable — that is deliberate.
-22. Open **today's** appointment: the room opens normally.
-23. **F3.2.** As **`admin@medoflow.test`**, try to open another doctor's consultation room by URL. The message **names the doctor** — _"This appointment is Dr. X's. Only the clinician on an appointment can open its consultation room."_ — and offers **View visit details** instead of a dead end. It must **not** say "appointment belongs to another provider".
+### 11.2 Step 0 — Postgres and Redis in Docker
 
-### The patient's link
+Both lines **start the container if it already exists and create it otherwise**, so they are safe to re-run. Postgres is published on **55432** and Redis on **56380**, deliberately off the default ports so they cannot collide with another project.
 
-24. Take the link from the logged message in step 16 and open it signed out: you are sent to sign in, and back again afterwards.
-25. Open it as **`patient@medoflow.test`** (the appointment's own patient): you land on that appointment with **Reschedule** and **Cancel appointment**.
-26. Open it as a **different** patient: _"This link has expired or belongs to another account."_ — never "wrong person".
+```zsh
+# Postgres 16 — superuser postgres/postgres, data in a named Docker volume
+docker start mf-pg 2>/dev/null \
+  || docker run -d --name mf-pg -e POSTGRES_PASSWORD=postgres -p 55432:5432 postgres:16
+
+# Redis 7 — the BullMQ job queue the AI scribe draft runs on
+docker start mf-redis-manual 2>/dev/null \
+  || docker run -d --name mf-redis-manual -p 56380:6379 redis:7 \
+       redis-server --appendonly no --maxmemory-policy noeviction
+
+# Verify both are actually answering
+docker exec mf-pg pg_isready -U postgres        # → /var/run/postgresql:5432 - accepting connections
+docker exec mf-redis-manual redis-cli ping      # → PONG
+docker ps --format '  {{.Names}}  {{.Image}}  {{.Ports}}' | grep -E 'mf-pg|mf-redis-manual'
+#   → mf-pg            postgres:16  0.0.0.0:55432->5432/tcp
+#   → mf-redis-manual  redis:7      0.0.0.0:56380->6379/tcp
+```
+
+> **Redis is not optional.** The scribe draft and the follow-up detection run in a BullMQ worker started in-process by the API (`AI Scribe worker started…`). With no Redis, §11.12 and §11.13 never produce a draft or a follow-up, and the symptom is a review screen that never arrives.
+
+### 11.3 Step 1 — Create the throwaway database
+
+The guard refuses to drop anything not named `mf_manual_*`, so you cannot destroy your normal dev database by editing one line.
+
+```zsh
+cd backend
+DB=mf_manual_f2f3
+case "$DB" in mf_manual_*) ;; *) echo "✗ refusing to drop $DB — only mf_manual_* may be dropped"; DB=;; esac
+[ -n "$DB" ] && docker exec mf-pg psql -U postgres \
+  -c "DROP DATABASE IF EXISTS $DB WITH (FORCE)" -c "CREATE DATABASE $DB"
+#   → DROP DATABASE, then CREATE DATABASE.
+#     On a first run a harmless NOTICE: database "mf_manual_f2f3" does not exist, skipping comes first.
+```
+
+### 11.4 Step 2 — Migrate as superuser, then give the app role a login
+
+Migrations are run as **`postgres`**, not as the app role, because they create roles, RLS policies and the `medoflow_rls_clinic_allowed()` helper. An early migration creates `medoflow_app` as **`NOLOGIN`**, so you must then grant it a password — otherwise the API cannot connect at all.
+
+```zsh
+# still in backend/, same terminal (uses $DB)
+DATABASE_URL=postgresql://postgres:postgres@localhost:55432/$DB npx prisma migrate deploy
+#   → "All migrations have been successfully applied."
+#     The last two are this branch's: 20261211000000_follow_up_proposal and
+#     20261211010000_appointment_link_token. Prisma may print "Environment variables
+#     loaded from .env" — harmless, the DATABASE_URL on the command line wins.
+
+docker exec mf-pg psql -U postgres -c "ALTER ROLE medoflow_app WITH LOGIN PASSWORD 'app_local_pw'"
+#   → ALTER ROLE
+
+# Sanity: the role must be able to log in, must NOT be superuser, must NOT bypass RLS
+docker exec mf-pg psql -U postgres -At \
+  -c "select rolcanlogin, rolsuper, rolbypassrls from pg_roles where rolname='medoflow_app'"
+#   → t|f|f
+```
+
+### 11.5 Step 3 — The backend environment file (every variable)
+
+The file is `backend/.env.f2f3.local`. Anything matching `.env.*.local` is **git-ignored**, so it can never be committed, and your normal `backend/.env` is left untouched. Secrets are generated fresh, so nothing is shared with your dev setup.
+
+```zsh
+# still in backend/, same terminal (uses $DB)
+H() { node -e "process.stdout.write(require('crypto').randomBytes(32).toString('hex'))"; }
+cat > .env.f2f3.local <<ENV
+# F2+F3 local manual testing only (gitignored). Throwaway values.
+PORT=4314
+NODE_ENV=development
+DATABASE_URL=postgresql://medoflow_app:app_local_pw@localhost:55432/${DB}
+MIGRATION_DATABASE_URL=postgresql://postgres:postgres@localhost:55432/${DB}
+AUDIT_PURGE_DATABASE_URL=postgresql://postgres:postgres@localhost:55432/${DB}
+CORS_ORIGIN=http://localhost:3014
+FRONTEND_URL=http://localhost:3014
+APP_HOSTS=localhost,127.0.0.1
+JWT_SECRET=$(H)
+MFA_ENCRYPTION_KEY=$(H)
+FIELD_ENCRYPTION_PROVIDER=env
+FIELD_ENCRYPTION_KEYS=k1:$(H)
+FIELD_ENCRYPTION_ACTIVE_KID=k1
+FILE_BLOB_SIGNING_SECRET=$(H)
+S3_ACCESS_KEY_ID=
+S3_SECRET_ACCESS_KEY=
+REDIS_URL=redis://localhost:56380
+TENANT_ISOLATION_MODE=enforce
+CLINIC_REVIEW_MODE=auto
+BILLING_MODE=demo
+ONBOARDING_CONFIRM_NAME=off
+NPI_REGISTRY_MODE=off
+ONBOARDING_IDLE_TIMEOUT_MINUTES=60
+AI_SCRIBE_LLM_PROVIDER=mock
+AI_SCRIBE_STT_PROVIDER=mock
+ENV
+
+# Self-check: every value this walk depends on must be present and non-empty
+bad=0; for re in '^PORT=4314$' '^NODE_ENV=development$' "^DATABASE_URL=.*/${DB}\$" '^JWT_SECRET=.' \
+  '^MFA_ENCRYPTION_KEY=.' '^FIELD_ENCRYPTION_KEYS=k1:.' '^FILE_BLOB_SIGNING_SECRET=.' \
+  '^REDIS_URL=redis://localhost:56380$' '^TENANT_ISOLATION_MODE=enforce$' '^AI_SCRIBE_LLM_PROVIDER=mock$'; do
+  grep -qE "$re" .env.f2f3.local || { echo "✗ missing/empty: $re"; bad=1; }
+done; [ $bad = 0 ] && echo "✓ env file OK" || echo "→ fix the cause above and re-run this block"
+```
+
+**What each variable is for:**
+
+| Variable                                                                          | Why it is set to this                                                                                                                                                                                                                        |
+| --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT=4314`                                                                       | The API port. Off 3000/3001 so it cannot collide with the Next app or another project.                                                                                                                                                       |
+| `NODE_ENV=development`                                                            | **This is what turns the scribe demo on.** `isScribeDemoEnabled()` returns true whenever `NODE_ENV !== 'production'`, so **Demo: simulate conversation** appears with no extra flag. (In production it needs `AI_SCRIBE_DEMO_ENABLED=true`.) |
+| `DATABASE_URL`                                                                    | The app connects as **`medoflow_app`**, the non-superuser role RLS applies to. This is what makes the tenant isolation real rather than theoretical.                                                                                         |
+| `MIGRATION_DATABASE_URL`, `AUDIT_PURGE_DATABASE_URL`                              | Superuser URLs for the two operations that must outrank RLS: schema changes and the append-only audit purge.                                                                                                                                 |
+| `CORS_ORIGIN`, `FRONTEND_URL`, `APP_HOSTS`                                        | Must match where the Next app actually runs (**:3014**) or the browser's calls are rejected and redirects bounce. `FRONTEND_URL` is also what the patient's cancel link is built from.                                                       |
+| `JWT_SECRET`, `MFA_ENCRYPTION_KEY`, `FILE_BLOB_SIGNING_SECRET`                    | 32 random bytes each. Required at boot; the API refuses to start without them.                                                                                                                                                               |
+| `FIELD_ENCRYPTION_PROVIDER/KEYS/ACTIVE_KID`                                       | Envelope encryption for `ENCRYPTED_FIELDS`. The follow-up's `rawText` is transcript text, so it is sealed at rest by these (§7).                                                                                                             |
+| `S3_ACCESS_KEY_ID=`, `S3_SECRET_ACCESS_KEY=`                                      | Deliberately **empty** — file storage falls back to local disk, so no cloud bucket is needed.                                                                                                                                                |
+| `REDIS_URL`                                                                       | The BullMQ queue the scribe draft and follow-up detection run on. Points at the Docker Redis from §11.2.                                                                                                                                     |
+| `TENANT_ISOLATION_MODE=enforce`                                                   | RLS is enforced, not warned about — the state production runs in.                                                                                                                                                                            |
+| `BILLING_MODE=demo`                                                               | No Stripe keys needed; checkout is simulated. Leaves the follow-up free to book as a staff booking without landing `PENDING_PAYMENT`.                                                                                                        |
+| `CLINIC_REVIEW_MODE=auto`, `NPI_REGISTRY_MODE=off`, `ONBOARDING_CONFIRM_NAME=off` | Skip the manual clinic approval and the external NPI lookup, so the seeded clinic is usable immediately and nothing calls out to the internet.                                                                                               |
+| `ONBOARDING_IDLE_TIMEOUT_MINUTES=60`                                              | Stops the onboarding wizard timing you out mid-walk.                                                                                                                                                                                         |
+| `AI_SCRIBE_LLM_PROVIDER=mock`, `AI_SCRIBE_STT_PROVIDER=mock`                      | The built-in fake AI. No key, no cost, no patient data leaving the machine — and the mock transcript is the one that says _"I'll see you again in 4 days."_, which is what F2.3 detects.                                                     |
+
+Two groups are **intentionally absent** and only needed for one optional leg:
+
+- `MESSAGING_CHANNELS`, `SMTP_*`, `TWILIO_*`, `MESSAGING_PHI_POLICY` — unset, so the follow-up notification falls through to the **`log`** channel. §11.18 explains how to add an SMTP catcher if you want to see the patient's link.
+- `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` — not needed under `BILLING_MODE=demo`.
+
+### 11.6 Step 4 — Seed the database
+
+Run the seed with the **superuser** URL. The seed writes across every clinic-scoped table before any clinic context exists, so it must outrank RLS.
+
+```zsh
+# still in backend/
+DATABASE_URL=postgresql://postgres:postgres@localhost:55432/$DB npx prisma db seed
+```
+
+This creates the Demo Tenant and Demo Clinic, the booking world (location, discipline, services), and:
+
+| Account                   | Role        | Who                                                                                                          |
+| ------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------ |
+| `admin@medoflow.test`     | SUPER_ADMIN | Clinic Owner                                                                                                 |
+| `doctor@medoflow.test`    | PROVIDER    | **Dr. Evelyn Chen** — the Provider row is linked to this user                                                |
+| `frontdesk@medoflow.test` | FRONT_DESK  | Front Desk                                                                                                   |
+| `patient@medoflow.test`   | PATIENT     | **Anika Patel**                                                                                              |
+| `platform@medoflow.test`  | platform    | Platform Admin (outside the clinic)                                                                          |
+| —                         | —           | **Dr. Marcus Patel** — a second Provider with **no login**, the other doctor in the collision check (§11.11) |
+
+**Every password is `test1234`.**
+
+```zsh
+# Confirm the seed: two providers, five users
+docker exec -i -e PGPASSWORD=postgres mf-pg psql -U postgres -d $DB -At \
+  -c 'select count(*) from "Provider"' -c 'select count(*) from "User"'
+#   → 2
+#   → 5
+```
+
+**`prisma db seed` creates no appointments at all**, so the walks below have
+nothing to open. Run the opt-in visit seeder as well, with the same superuser
+URL (row-level security hides the clinic from the app role, and the script says
+so rather than letting you guess):
+
+```zsh
+# still in backend/
+DATABASE_URL=postgresql://postgres:postgres@localhost:55432/$DB \
+  npx ts-node --transpile-only scripts/seed-f2f3-visits.ts
+```
+
+It prints a table of what it created. The five visits are the five situations
+§11 walks, and nothing else:
+
+| Key                | Clinician | Local start     | What it is for                                                      |
+| ------------------ | --------- | --------------- | ------------------------------------------------------------------- |
+| `today-room`       | Dr. Chen  | today 10:00     | §11.9 the room opens; §11.12 the scribe demo runs here              |
+| `yesterday-locked` | Dr. Chen  | yesterday 10:00 | §11.17 the past-visit lock, and the API refusing to start a session |
+| `collision-chen`   | Dr. Chen  | today 14:00     | §11.11 the same-slot pair: both must draw, side by side             |
+| `collision-patel`  | Dr. Patel | today 14:00     | the other half, a different clinician **and** a different patient   |
+| `off-boundary`     | Dr. Chen  | today 15:15     | §11.11 a visit off the half-hour still draws in the right place     |
+
+The collision pair needs two different clinicians, because the database's
+`Appointment_provider_no_overlap` constraint forbids one doctor overlapping
+themselves, and two different patients, because a same-patient overlap is
+refused by the booking rules. So the script adds a second patient,
+`patient.two@medoflow.test` (Rohan Mehta), with the same password.
+
+It is idempotent: a second run reports every visit as `present` and writes
+nothing. Two flags are worth knowing:
+
+- **`--refresh`** deletes the five and recreates them at the new today and
+  yesterday. This is what you want on day two, when "today" has moved on.
+- **`--open-weekends`** adds Saturday and Sunday availability for both
+  clinicians. Seeded hours are Mon-Fri 09:00-17:00, so at a weekend the
+  follow-up booking walk in §11.12 has no slots to offer. Since this branch,
+  a weekend booking is a hard `400 outside_provider_hours` rather than an
+  empty list, so use the flag if you are testing at a weekend.
+
+### 11.7 Step 5 — Start the API (terminal A)
+
+`set -a` exports everything in the file into the environment, which is how the API picks it up. **`npm run dev` alone does not read `.env.f2f3.local`** — the server does `import 'dotenv/config'`, which only reads a file literally named `.env`. Sourcing it is the reliable way.
+
+```zsh
+cd backend
+set -a; . ./.env.f2f3.local; set +a
+npm run dev
+```
+
+Wait for all four lines:
+
+```
+[field-encryption] keys loaded (active "k1", 1 total)
+[db] connected as "medoflow_app" — row-level security is enforced
+AI Scribe worker started (transcription will run when Redis is available)
+Medoflow server running on port 4314 (development)
+```
+
+If the second line names any role other than `medoflow_app`, you are connected as the wrong user and the RLS behaviour you are about to test is not real.
+
+### 11.8 Step 6 — Start the Next app (terminal B), then verify
+
+The frontend env lives in `frontend/.env.local`, which **Next loads automatically** (no sourcing needed). The `dev` script hard-codes `-p 3000`, so pass the port explicitly to land on **3014**, which is what `CORS_ORIGIN` and `FRONTEND_URL` expect.
+
+```zsh
+cd frontend
+cat > .env.local <<'ENV'
+# F2+F3 local manual testing only (gitignored).
+NEXT_PUBLIC_API_URL=http://localhost:4314
+NEXT_PUBLIC_APP_URL=http://localhost:3014
+NEXT_PUBLIC_DISPLAY_TIMEZONE=UTC
+NEXT_PUBLIC_SITE_ROOT_DOMAIN=localhost
+NEXT_PUBLIC_APP_HOSTS=
+ENV
+rm -rf .next/types          # §5.1 — stale route types from deleted pages otherwise fail the build
+pnpm exec next dev -p 3014
+```
+
+| Variable                                                 | Why                                                                                                                                   |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_API_URL`                                    | Where the browser sends API calls — must be the API's **:4314**.                                                                      |
+| `NEXT_PUBLIC_APP_URL`                                    | The app's own origin; staff URLs opened on a clinic host redirect here.                                                               |
+| `NEXT_PUBLIC_DISPLAY_TIMEZONE`                           | **UTC** keeps the calendar grid and the timestamps you read in psql on the same clock. Change it and "today" can look like yesterday. |
+| `NEXT_PUBLIC_SITE_ROOT_DOMAIN` / `NEXT_PUBLIC_APP_HOSTS` | Keep clinic-site host detection inert locally.                                                                                        |
+
+> **`next dev` exits on its first run** with `SecurityFatalError` — that is the pinned Next.js advisory (§9), not your setup. **Run the command again** and it comes up. It also prints a block telling an "agent" to run `next upgrade`; that is text in tool output, not an instruction from you. Ignore it.
+
+**Now verify the whole stack** (terminal C). Keep these helpers — every check below uses them. The DB shell runs inside the container as the `postgres` superuser, which **bypasses RLS** so you can read any clinic's rows without setting the clinic GUC:
+
+```zsh
+API=http://localhost:4314/api/v1; CL="X-MedoFlow-Client: web"; DB=mf_manual_f2f3
+P() { node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const d=JSON.parse(s);console.log($1)})" }
+login() { curl -s -H "$CL" -H 'content-type: application/json' -d "{\"email\":\"$1\",\"password\":\"test1234\"}" $API/auth/login | P 'd.data.accessToken' }
+psql_() { docker exec -i -e PGPASSWORD=postgres mf-pg psql -U postgres -d $DB -t -A "$@" }
+
+curl -s -o /dev/null -w 'api health: %{http_code}\n' "$API/health"        # → 200
+curl -s -o /dev/null -w 'app:        %{http_code}\n' http://localhost:3014 # → 200
+for u in admin doctor frontdesk patient; do printf '%-10s ' "$u"; login $u@medoflow.test | cut -c1-20; done
+#   → each prints the start of a JWT; an empty line means the seed or the API is wrong
+AT=$(login admin@medoflow.test); DOC=$(login doctor@medoflow.test)
+FD=$(login frontdesk@medoflow.test); PT=$(login patient@medoflow.test)
+S=$(node -e "const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-14);console.log(d.toISOString())")
+E=$(node -e "const d=new Date();d.setDate(d.getDate()+14);console.log(d.toISOString())")
+```
+
+**Signing in and switching users.** Open `http://localhost:3014/?auth=login`, enter the e-mail and `test1234`, **Sign in**. Switch user from the avatar menu top-right — or better, keep two browser contexts open at once (a normal window for staff, an **Incognito** window for the patient), which §11.18 needs. Keeping **DevTools → Network** open with **Preserve log** ticked lets you watch what each screen calls.
+
+**One expected redirect, not a bug.** A freshly seeded clinic has not finished its practice application, so `onboardingRedirect` sends the **owner** (`admin@`) off every `/dashboard/*` route to `/practice`. Either click the three application steps once, or stamp the tenant and reload:
+
+```zsh
+psql_ -c "UPDATE \"Tenant\" SET \"termsAcceptedAt\" = now();"   # → UPDATE 1
+```
+
+`doctor@` and `frontdesk@` are never bounced, so all of F2's calendar work can be done without this.
+
+### 11.9 F2 · The calendar, as the doctor
+
+Sign in as `doctor@medoflow.test`.
+
+| #   | Do                                                                                | Expect                                                                                                                                                                                                                                                                                                                            |
+| --- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C-1 | Look at the left sidebar, **Clinical** group.                                     | A **Calendar** entry is present. Before this branch the calendar was reachable only from two buttons on the provider dashboard.                                                                                                                                                                                                   |
+| C-2 | Click **Calendar**.                                                               | `/dashboard/calendar` opens on **Week**: seven day columns, an hour rail labelled **only on the hour** (9 AM, 10 AM … — not "9 AM, 9 AM"), today highlighted, Dr. Chen's four visits from the visit seeder (§11.6) as coloured blocks, and the status-colour legend. **No doctor selector** — a doctor only ever sees themselves. |
+| C-3 | Click **Day**, then use **‹** / **›** and **Today**.                              | Switches to a single day and back; the arrows step one day/week; **Today** returns to now.                                                                                                                                                                                                                                        |
+| C-4 | Click a block.                                                                    | The appointment sheet opens with the visit's details and **Reschedule** / **Cancel**.                                                                                                                                                                                                                                             |
+| C-5 | Go to `/dashboard/appointments`, find one of the doctor's rows, **Start scribe**. | It works. Before this branch this button was **dead** on the doctor's own list: the row carried no `provider` and `canStartScribe` compares `appointment.provider?.id`. Same include fix that fills the clinician column in §11.15.                                                                                               |
+| C-6 | Open `/dashboard/provider/calendar` in the address bar.                           | **Redirects** to `/dashboard/calendar`.                                                                                                                                                                                                                                                                                           |
+
+**API check** — the doctor is pinned to their own `providerId`, and every row carries `provider` (the owner-doctor 403 is gone):
+
+```zsh
+curl -s -H "$CL" -H "authorization: Bearer $DOC" "$API/appointments/calendar?start=$S&end=$E" \
+  | P "d.data.appointments.length+' visits; providers: '+[...new Set(d.data.appointments.map(a=>a.provider&&a.provider.lastName))].join(',')+'; missing provider: '+d.data.appointments.filter(a=>!a.provider).length"
+#   → N visits; providers: Chen; missing provider: 0
+```
+
+### 11.10 F2 · The admin and front-desk views
+
+| #   | Do                                                          | Expect                                                                                                                             |
+| --- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| A-1 | Sign in as `admin@medoflow.test` and open **Calendar**.     | The same grid **plus** a doctor selector defaulting to **All doctors**. Every block names its clinician ("Dr. Chen", "Dr. Patel"). |
+| A-2 | Pick one doctor from the selector.                          | The grid narrows to that doctor; the request carries `providerId=<id>`. Switching back to **All doctors** restores everyone.       |
+| A-3 | Sign in as `frontdesk@medoflow.test` and open **Calendar**. | Readable, same selector. Front desk reads the clinic-wide calendar like the admin.                                                 |
+
+```zsh
+curl -s -o /dev/null -w 'admin:      %{http_code}\n' -H "$CL" -H "authorization: Bearer $AT" "$API/appointments/calendar?start=$S&end=$E"  # → 200
+curl -s -o /dev/null -w 'front desk: %{http_code}\n' -H "$CL" -H "authorization: Bearer $FD" "$API/appointments/calendar?start=$S&end=$E"  # → 200
+curl -s -o /dev/null -w 'patient:    %{http_code}\n' -H "$CL" -H "authorization: Bearer $PT" "$API/appointments/calendar?start=$S&end=$E"  # → 403
+```
+
+### 11.11 F2 · Collisions and off-boundary visits (the two rendering bugs)
+
+The visit seeder (§11.6) already created both of these: the `collision-chen` /
+`collision-patel` pair at today 14:00, and `off-boundary` at today 15:15. So
+X-1, X-2 and X-4 are only needed if you want to watch the booking happen, or if
+you skipped the seeder. To book them by hand, use the admin
+(**Appointments → New appointment**) and create a second patient first via
+**Add new patient** (§11.16).
+
+Note the seeder writes through Prisma directly, so it is not bound by the
+booking rules this branch added. Booking **16:30 by hand** is still subject to
+them: pick a weekday inside 09:00-17:00 clinic time, or the clinic will refuse
+it with `400 outside_provider_hours` (see §11.19).
+
+| #   | Do                                                                                                      | Expect                                                                                                                                                                                   |
+| --- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| X-1 | Book a visit for **Dr. Evelyn Chen** with **Anika Patel** at a future time, e.g. **16:30**.             | Booked.                                                                                                                                                                                  |
+| X-2 | Book a second visit at the **same time** for **Dr. Marcus Patel** with a **different** patient.         | Booked.                                                                                                                                                                                  |
+| X-3 | Open **Calendar** as admin on **All doctors** and go to that day (today, if you used the seeder).       | **Both** blocks draw, **side by side** in the same slot, each naming its doctor. Before this branch the second silently vanished — the grid used `dayApts.find(...)`, which returns one. |
+| X-4 | Look at the **`off-boundary`** visit (today 15:15), or book one at an off-hour start such as **09:15**. | The off-boundary block **draws**. Before this branch a visit not landing on a 30-minute line was invisible: `top === rowIdx` compared a fractional `top`.                                |
+
+> It must be two **different** doctors and two **different** patients. The exclusion constraint `Appointment_provider_no_overlap` means one doctor physically cannot hold two overlapping visits (**409**), and the same patient booked twice over is refused with _"You already have another appointment during this time."_ The collision a calendar must draw is two different doctors at one clock time — exactly the all-doctors admin view.
+
+**API check** — overlap-correct window, and a capped span:
+
+```zsh
+curl -s -H "$CL" -H "authorization: Bearer $AT" "$API/appointments/calendar?start=$S&end=$E" \
+  | P "d.data.appointments.filter(a=>new Date(a.startTime)<new Date('$E')&&new Date(a.endTime)>new Date('$S')).length+' overlap the window'"
+# the endpoint filters startTime < end AND endTime > start, so a visit already underway when the
+# window opens is returned — the three older list endpoints drop it.
+FAR=$(node -e "const d=new Date();d.setDate(d.getDate()+90);console.log(d.toISOString())")
+curl -s -o /dev/null -w 'over-cap (90-day) span: %{http_code}\n' -H "$CL" -H "authorization: Bearer $AT" "$API/appointments/calendar?start=$S&end=$FAR"
+#   → 400   (CALENDAR_MAX_SPAN_DAYS = 62)
+```
+
+### 11.12 F2 · The follow-up the scribe heard
+
+The demo is on because `NODE_ENV=development`; no extra flag. Sign in as `doctor@medoflow.test`.
+
+| #   | Do                                                                                                                       | Expect                                                                                                                                                                                                                                                |
+| --- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| U-1 | Open the **`today-room`** visit (today 10:00, Dr. Chen) → **Enter Consultation Room** → **Demo: simulate conversation**. | The mock transcript plays, containing _"I'll see you again in 4 days."_ The review screen appears with a drafted note. (Nothing happens here if Redis is down — see §11.19.)                                                                          |
+| U-2 | Look below the **Detected products** panel.                                                                              | A **Follow-up** panel reads **"Follow-up in 4 days"**, quotes the sentence it was heard in, and shows a proposed date/time tagged **Held for you**. A **Change time** button and a **Book this follow-up and tell the patient** checkbox are present. |
+| U-3 | In a second tab open **Calendar** and look at that proposed time.                                                        | The slot is **not** offered as free — the soft hold reserves it for the rest of the clinic day, not 3 minutes.                                                                                                                                        |
+
+```zsh
+psql_ -c "select status, \"intervalDays\", \"proposedStart\", \"slotHoldId\" from \"FollowUpProposal\" order by \"createdAt\" desc limit 1;"
+#   → PENDING|4|<~4 days out>|<a slotHoldId>
+psql_ -c "select \"expiresAt\"::date = \"startTime\"::date as holds_to_end_of_day, \"expiresAt\" from \"SlotHold\" order by \"createdAt\" desc limit 1;"
+#   → t|<end-of-day timestamp>
+# and the transcript text really is encrypted at rest (§7):
+psql_ -c "select left(\"rawText\", 7) from \"FollowUpProposal\" order by \"createdAt\" desc limit 1;"
+#   → fle:v1:   (ciphertext, not the sentence)
+```
+
+### 11.13 F2 · Change, confirm, approve → the booking
+
+| #   | Do                                                                          | Expect                                                                                                                                                                                                                                                         |
+| --- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| U-4 | Click **Change time**, pick another slot, then **Keep this time**.          | The time updates, the old hold is released and the new slot held. **Any tick you had set clears itself** — a changed time must be re-confirmed, so you cannot book a time you never looked at.                                                                 |
+| U-5 | Click **Approve & send** without ticking.                                   | **Blocked.** If the Rx panel is also unconfirmed you see **"Confirm the detected products before sending"** first (the Rx verdict is checked first); once products are fine, the follow-up blocks with **"Confirm or remove the follow-up before approving"**. |
+| U-6 | Tick **Book this follow-up and tell the patient**, then **Approve & send**. | The note approves. A **CONFIRMED** appointment appears on the calendar at that time; the panel reads **"Follow-up booked for …"**; the held slot leaves availability.                                                                                          |
+| U-7 | Read the newest lines in **terminal A**.                                    | `[Messaging] no channel configured. Not sent: Your next appointment at Demo Clinic` — the **subject only**. No patient name, no service, no body: nothing is configured, and the body is never logged.                                                         |
+
+```zsh
+psql_ -c "select status, \"bookedAppointmentId\" from \"FollowUpProposal\" order by \"createdAt\" desc limit 1;"
+#   → CONFIRMED|<an appointment id>
+psql_ -c "select status, source, \"startTime\" from \"Appointment\" where \"startTime\" > now() order by \"startTime\" asc limit 3;"
+#   → the follow-up visit, CONFIRMED (a staff booking, so it does not land PENDING_PAYMENT and expire)
+psql_ -c "select count(*) from \"AppointmentLinkToken\";"   # → 1 or more (only the SHA-256 is stored)
+```
+
+> Had booking failed, the note would stay **approved** and the proposal `PENDING` with a `lastError` to retry: the booking is post-commit, not inside the approval transaction (§6).
+
+### 11.14 F2 · Remove, and "View calendar"
+
+| #    | Do                                                                       | Expect                                                                                                                                                                                     |
+| ---- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| U-8  | Run a **fresh** demo session (U-1) and click **Remove** on the panel.    | **"No follow-up will be booked for this visit. You can still book one from the calendar."** The held slot **returns to availability**.                                                     |
+| U-9  | On the review screen's right rail, click **View calendar**.              | The doctor's day opens **inline and read-only**. Clicking a visit does **nothing** — deliberate, so an unsaved draft cannot be lost. **Open full calendar** goes to `/dashboard/calendar`. |
+| U-10 | Open a consultation **room** for a today visit and check the right rail. | The same read-only card is there — one component, both scribe surfaces (F2.2).                                                                                                             |
+
+### 11.15 F3.1 · The clinician on every appointment
+
+| #   | Do                                                                                        | Expect                                                                                                                                               |
+| --- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D-1 | Open `/dashboard/appointments` as the **doctor**, the **admin**, then the **front desk**. | Each has a **Clinician** column reading `Dr. <lastName>` or **Unassigned**; status as before. Never blank for the doctor — the include fix from C-5. |
+| D-2 | Look at the dashboard **Today** card.                                                     | It names the clinician for each of today's visits, as a proper value rather than the bare 12px grey subtext it used to be.                           |
+
+### 11.16 F3.3 · New appointment starts with two clear choices
+
+| #   | Do                                                        | Expect                                                                                                                                                                                               |
+| --- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| N-1 | Open **Appointments → New appointment**.                  | Two explicit buttons, **Select patient** and **Add new patient** (both carrying `aria-pressed`). **Service, clinician and time stay hidden** until a patient is chosen.                              |
+| N-2 | Click **Select patient** and type in the search.          | Matches list with the **e-mail beside the name**, so two patients of the same name are distinguishable. A walk-in whose only address is a `*@patients.invalid` placeholder shows the **name alone**. |
+| N-3 | Pick a patient.                                           | Service, clinician and time controls now appear.                                                                                                                                                     |
+| N-4 | Go back, click **Add new patient**, enter a name + phone. | Takes name and one contact and proceeds straight to booking — no full registration. Use this for the second patient §11.11 needs. (F1's onboarding form slots in at this point later.)               |
+
+### 11.17 F3.4 · A past visit offers no room, and F3.2 · a clear access message
+
+| #   | Do                                                                                               | Expect                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| --- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P-1 | As the doctor, open the **`yesterday-locked`** visit (yesterday 10:00).                          | The hero button reads **Consultation closed** and is **inert** — no **Enter Consultation Room**. An amber box reads _"This visit has passed. Its consultation room closed at the end of the visit day; book a new appointment to see this patient again. You can still write the note up by hand."_ **Start manual note** is still offered.                                                                                                                                                                                           |
+| P-2 | Open **today's** appointment.                                                                    | **Enter Consultation Room** is active. The lock is end-of-visit-**day**, so a visit that overran its slot earlier today still opens.                                                                                                                                                                                                                                                                                                                                                                                                  |
+| E-1 | As `admin@medoflow.test`, open a **Dr. Chen** appointment's consultation URL (`…/consultation`). | **"This account does not treat patients"**, on a plain slate card, with a **View visit details** button. The owner is a SUPER*ADMIN with no Provider row of their own, and `authorize` lets SUPER_ADMIN past any role check, so they reach `providerScope` and are refused there, before the appointment is even considered. The refusal carries `no_provider_profile` and reads *"Your account is not set up as a clinician at this clinic…"_. It must **not** be a red "Error" box reading _"Provider not found for this clinic"\_. |
+| E-2 | As the **doctor**, open a **Dr. Patel** appointment's consultation URL.                          | The clinician-to-clinician case, which is the one that names a name: _"This appointment is Dr. Patel's. Only the clinician on an appointment can open its consultation room."_ plus **View visit details**. It must **not** say _"appointment belongs to another provider"_. Use the `collision-patel` visit from §11.6.                                                                                                                                                                                                              |
+
+**API check** — the past-visit rule is server-side, so bypassing the button changes nothing:
+
+```zsh
+PAST=$(curl -s -H "$CL" -H "authorization: Bearer $DOC" $API/appointments/provider \
+  | P "(d.data.appointments.find(a=>new Date(a.endTime)<new Date())||{}).id || ''")
+[ -n "$PAST" ] && curl -s -o /dev/null -w 'start past visit: %{http_code}\n' -X POST -H "$CL" -H "authorization: Bearer $DOC" $API/appointments/$PAST/consultation/start
+#   → 4xx. (The `yesterday-locked` visit from §11.6 is the one this finds.
+#     Note you can no longer "book one in the past" through the API: that is
+#     now 400 past_start unless staff pass allowPastStart. See §11.19.)
+```
+
+### 11.18 The patient's cancel / rebook link (optional, needs a channel)
+
+The link is `http://localhost:3014/appointments/manage?t=<token>`, resolved by `POST /appointment-links/open`. Only the token's **SHA-256** is stored, so the raw link exists **only in the message body at send time** — it cannot be recovered from the database, and the `log` channel prints just the subject. To see it, make a body you can read:
+
+```zsh
+# Option 1 (recommended): a local SMTP catcher
+docker run -d --name mailpit -p 1025:1025 -p 8025:8025 axllent/mailpit
+# then add to backend/.env.f2f3.local, re-source it, and restart terminal A:
+cat >> backend/.env.f2f3.local <<'ENV'
+MESSAGING_CHANNELS=email
+SMTP_HOST=localhost
+SMTP_PORT=1025
+SMTP_SECURE=false
+SMTP_FROM=no-reply@medoflow.local
+ENV
+# re-run a follow-up booking (§11.13), then read the mail at http://localhost:8025
+```
+
+Option 2: add a temporary `console.log('[link]', message.body)` in `backend/src/services/messaging/log.ts`, restart, book a follow-up, copy the link from terminal A, then remove the line.
+
+With a real link, using two browser contexts:
+
+| #   | Do                                                                                | Expect                                                                                                                                                                                                      |
+| --- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| L-1 | Open the link **signed out** (Incognito).                                         | Sent to sign in, and returned to the link afterwards.                                                                                                                                                       |
+| L-2 | Sign in as `patient@medoflow.test` — the appointment's **own** patient — open it. | You land on **that** appointment with the **Reschedule** and **Cancel appointment** controls the patient already had. No new self-service surface.                                                          |
+| L-3 | Open it as a **different** patient.                                               | _"This link has expired or belongs to another account. Call the clinic to change your appointment."_ — never "wrong person", never the other patient's data. Unknown and expired tokens answer identically. |
+
+### 11.19 Authorisation spot checks, and troubleshooting
+
+```zsh
+# Availability now admits a PROVIDER (it was FRONT_DESK / appointments.create only, so a doctor
+# could not propose a slot). With no query params the controller answers 400 (serviceId/date
+# required), NOT 403 — that 400 is the proof the role passes the authorisation gate.
+curl -s -o /dev/null -w 'doctor availability: %{http_code}\n' -H "$CL" -H "authorization: Bearer $DOC" "$API/appointments/availability"
+#   → 400 validation  (was 403 forbidden before this branch)
+# A doctor cannot be steered onto another doctor's calendar. The request is
+# REFUSED, not quietly narrowed: the controller throws 403 rather than
+# substituting the caller's own id. §4.5 records the same refusal.
+MARCUS=$(psql_ -c "select id from \"Provider\" where \"lastName\"='Patel' limit 1;")
+curl -s -H "$CL" -H "authorization: Bearer $DOC" "$API/appointments/calendar?start=$S&end=$E&providerId=$MARCUS" \
+  | P "d.message || '(no message)'"
+#   → You can only see your own calendar        (403 forbidden)
+```
+
+| Symptom                                                | Cause and fix                                                                                                                                                                                                                                                                |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API exits at boot, `password authentication failed`    | The `ALTER ROLE … LOGIN PASSWORD` in §11.4 was skipped — the role is created `NOLOGIN`. Re-run it.                                                                                                                                                                           |
+| `[db] connected as "postgres"`                         | You sourced the wrong env, or `DATABASE_URL` still points at the superuser. RLS is then **not** being tested. Fix and restart.                                                                                                                                               |
+| Scribe spins forever, no review screen                 | Redis is down. `docker start mf-redis-manual && docker exec mf-redis-manual redis-cli ping` → `PONG`, then retry.                                                                                                                                                            |
+| `next dev` exits immediately with `SecurityFatalError` | Expected on the first run (§9). Run it again.                                                                                                                                                                                                                                |
+| Owner lands on `/practice` every time                  | Expected on a fresh seed. Stamp the tenant (§11.8) or walk the three steps.                                                                                                                                                                                                  |
+| CORS errors / login fails in the browser               | The Next app is not on **3014**. Start it with `pnpm exec next dev -p 3014`; `CORS_ORIGIN` and `FRONTEND_URL` must match the real origin.                                                                                                                                    |
+| `relation "FollowUpProposal" does not exist`           | `prisma migrate deploy` did not run against this database. Re-run §11.4 with the superuser URL.                                                                                                                                                                              |
+| `permission denied for table "FollowUpProposal"`       | The migration's `GRANT … TO medoflow_app` did not apply. Re-run migrations as the superuser (§11.4); see §8.                                                                                                                                                                 |
+| Booking is refused `400 outside_provider_hours`        | The seeded clinicians work **Mon-Fri 09:00-17:00** in `America/New_York`, and since the follow-up branch the booking path enforces that. Pick a weekday inside those hours, run the visit seeder with `--open-weekends` (§11.6), or pass `allowOutsideHours: true` as staff. |
+| Booking is refused `400 past_start`                    | The start time has already gone by. This is the intended refusal; staff can pass `allowPastStart: true` for a genuine back-dated entry.                                                                                                                                      |
+| The room says "This account does not treat patients"   | You are signed in as the owner (`admin@medoflow.test`), who has no Provider row. Expected, and the point of §11.17 E-1. Sign in as `doctor@medoflow.test` to open a room.                                                                                                    |
+| Times look a day off                                   | `NEXT_PUBLIC_DISPLAY_TIMEZONE` is not `UTC` while you read raw UTC timestamps in psql. Pick one clock.                                                                                                                                                                       |
+
+### 11.20 Clean up
+
+```zsh
+# Drop the throwaway database and the env file (the guard still applies)
+docker exec mf-pg psql -U postgres -c "DROP DATABASE IF EXISTS mf_manual_f2f3 WITH (FORCE)"
+rm -f backend/.env.f2f3.local
+# Undo the optional messaging leg from §11.18
+docker rm -f mailpit 2>/dev/null
+# Stop the datastores (or leave them for next time)
+docker stop mf-pg mf-redis-manual
+```
+
+Faster alternative while iterating, instead of dropping: `cd backend && set -a; . ./.env.f2f3.local; set +a` then `DATABASE_URL=postgresql://postgres:postgres@localhost:55432/$DB npx prisma migrate reset --force`, which drops, re-migrates and re-seeds in one step — remember to re-run the `ALTER ROLE` afterwards.
+
+### 11.21 Result sheet
+
+| Check                          | Expected                                                                                                                                                                        | Result |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| 11.2 datastores                | `pg_isready` accepting, redis `PONG`, both containers on 55432 / 56380                                                                                                          |        |
+| 11.4 migrate + role            | all migrations applied; `medoflow_app` → `t\|f\|f`                                                                                                                              |        |
+| 11.5 env file                  | `✓ env file OK`                                                                                                                                                                 |        |
+| 11.6 seed                      | 2 providers, 5 users, `test1234`; then 5 `[f2f3]` visits from the visit seeder                                                                                                  |        |
+| 11.7 API boot                  | four boot lines, including `connected as "medoflow_app"` and the scribe worker                                                                                                  |        |
+| 11.8 stack verify              | api 200, app 200, four JWTs                                                                                                                                                     |        |
+| 11.9 doctor calendar           | sidebar Calendar; own visits only; day/week + Today/arrows; no selector; old path redirects; Start scribe works                                                                 |        |
+| 11.10 admin / front desk       | All doctors selector; filter carries providerId; patient 403                                                                                                                    |        |
+| 11.11 collision + off-boundary | two same-slot visits side by side; 09:15 draws; 90-day span 400                                                                                                                 |        |
+| 11.12 follow-up detected       | "Follow-up in 4 days" + Held for you; `PENDING`; hold to end of day; `rawText` ciphertext                                                                                       |        |
+| 11.13 approve books it         | tick required; `CONFIRMED` + bookedAppointmentId; CONFIRMED Appointment; log prints subject only                                                                                |        |
+| 11.14 remove / view calendar   | Remove frees the slot; View calendar read-only in console and room                                                                                                              |        |
+| 11.15 clinician column         | `Dr. <lastName>` / Unassigned for staff + clinician; Today card names the clinician                                                                                             |        |
+| 11.16 new appointment          | Select patient / Add new patient; e-mail beside name; placeholder hidden; fields appear after a patient                                                                         |        |
+| 11.17 past visit + access      | yesterday **Consultation closed** + amber note + Start manual note; today opens; API refuses past; the owner gets "does not treat patients", a doctor gets the colleague's name |        |
+| 11.18 patient link             | signed-out redirect; own patient lands; other/unknown token refused                                                                                                             |        |
+| 11.19 authorisation            | doctor availability 400 not 403; a doctor asking for another doctor's calendar is refused 403                                                                                   |        |
+
+---
+
+## 12. Follow-up fixes (branch `f2-f3-final-fixes`)
+
+F2/F3 merged as PR #33 (`908291d`). A separate session then walked the whole
+feature set in a real browser against a real local stack, which surfaced four
+genuine defects no mocked suite can see, a tail of smaller problems, and a
+booking-validation hole. This section records what that branch changed; §11
+above has been corrected to match, so walking it now exercises the fixed
+behaviour.
+
+### 12.1 The four defects
+
+| #   | What the browser pass saw                                                              | Cause                                                                                                                                                                                 | Fix                                                                                                                                                                                                                |
+| --- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | Visits drawn in the wrong column whenever the viewer's zone is not the clinic's        | The fetch **window** was built from the browser's midnight while block **placement** used the display zone, so the two disagreed and an early visit fell outside the requested window | A day is now a `yyyy-MM-dd` key in the display zone, becoming an instant only at the fetch boundary. `lib/timezone` gained the inverse direction it never had (`startOfDayInZone`, `startOfWeekKey`, `isTodayKey`) |
+| 2   | The clinician's name clipped out of existence on a 30-minute block                     | 40px of block, `p-2`, three lines of text, `overflow-hidden` on both the block and the overlay                                                                                        | `SLOT_HEIGHT_PX` 48 → 56, and a short block drops the **service** line rather than the clinician. The `title` and the accessible name carry all four facts                                                         |
+| 3   | **Start scribe** offered on a visit from last month, dead-ending on the room's refusal | `canStartScribe` checked the status and the provider but never the date; the appointments list spans any range the user picks                                                         | Moved into `lib/consultationAccess.ts` beside `canOpenConsultation`, whose day rule it now reuses. The button is **disabled with the reason** rather than vanishing                                                |
+| 4   | A red "Error" box reading _"Provider not found for this clinic"_                       | `providerScope` threw a bare `Error` with no `code`, before the good F3.2 message could run                                                                                           | The 403 keeps its meaning but carries `no_provider_profile` and a sentence written for a clinician                                                                                                                 |
+
+### 12.2 Booking validation
+
+Two holes, both wide open until this branch:
+
+- **Nothing compared the start time to now** unless the service set a minimum
+  notice, and the schema default for that is zero. So a booking last Tuesday was
+  accepted on all six call paths, for patients and staff alike. Now `400
+past_start`, with two minutes of tolerance for request latency.
+- **`createAppointment` had no availability check at all.** The only one lives
+  inside `createSlotHold`, so a staff booking made without a hold bypassed it
+  entirely, which is how a Sunday slot was accepted for a clinician who works
+  Monday to Friday. Now `400 outside_provider_hours`.
+
+Staff, and only staff, can override each per request (`allowPastStart`,
+`allowOutsideHours`); the flags are gated on the session role in the controller,
+so a patient token asking for them is ignored.
+
+**What a reviewer has to accept.** A staff **reschedule** inherits both refusals
+with no override available, because `rescheduleAppointment` hard-codes
+`PATIENT_PORTAL` and never sets `staffBooking` (pre-existing, but this makes it
+bite). A waitlist offer accepted after its start time now 400s instead of
+booking a past visit, which is a fix rather than a regression.
+**`ProviderUnavailability` (holidays, blocked days) is still unchecked**, because
+`isSlotWithinSchedules` knows only weekly shifts.
+
+### 12.3 Smaller fixes
+
+- Slot holds were all filed as `bookingSource` **PUBLIC**, because the insert
+  omitted the column and took the schema default. Now written explicitly, with
+  the `PROVIDER` arm `bookingSourceFor` lacked, and `PROVIDER` on both follow-up
+  holds. The public booking page keeps the default and is its only consumer.
+- Staff were shown the patient's own double-booking wording. They now get the
+  third person, derived once so the audit row and the 409 cannot drift.
+- The patient roster was cached for 60s and invalidated nowhere, so a patient
+  created in the dialog was missing next time it opened.
+- The invite checkbox was ticked by default and never disabled, but the invite
+  goes by email only and the backend quietly skips it when there is none.
+- Service, clinician and time were swapped in on the keystroke that completed
+  the patient's details, inserting ~190 lines and moving the Location select
+  under the pointer. The block is now always mounted inside a disabled
+  `fieldset`, so its height never changes.
+- The follow-up panel claimed _"The patient has been sent the details."_
+  unconditionally. The backend already knows better: `notify()` reports which
+  channel carried the message, and `log` means nobody was told.
+- The consultation room header and the dashboard Today card read the **viewer's**
+  clock while the calendar read the clinic's, so the same visit showed two
+  different times on two screens.
+
+### 12.4 Why the test suite could not have caught defect 1
+
+`NEXT_PUBLIC_DISPLAY_TIMEZONE` is inlined at build time. Locally it came from a
+git-ignored `.env.local`; in CI there is none, so `getDisplayTimeZone()` fell
+back to the runner's system zone. **Both were UTC by accident**, and every
+calendar spec also pins `timezoneId: 'UTC'` — so browser zone and clinic zone
+always agreed and the mismatch was structurally untestable.
+
+It is now pinned explicitly in `playwright.config.ts` and in the CI build step
+(which is separate, so the config cannot reach it), and
+`e2e/calendar-timezone.spec.ts` runs the browser in Los Angeles against the
+UTC-pinned build. It asserts **the request**, not only the pixels: pre-fix the
+page sent LA midnights, which is wrong at every hour of the day, whereas a
+purely visual check only fails during part of it.
+
+`tests/unit/calendarWindow.test.ts` is the unit-level counterpart and is red on
+`development` whatever `TZ` the runner uses; `pnpm test:tz` runs it and its
+neighbours under a deliberately foreign zone as a belt.
+
+### 12.5 Found while fixing, and deliberately NOT fixed
+
+- **All three `BOOKING_REJECTED_POLICY` audit writes in the booking transaction
+  roll back.** They are written through `tx` and then followed by a throw, so no
+  such row has ever reached the table — verified against a real database, and no
+  test ever asserted one. The new working-hours refusal deliberately does not add
+  a fourth write that cannot persist; the class wants fixing together, by
+  auditing after the rollback.
+- Around 45 further raw `toLocaleString` / date-fns `format` calls on instants
+  remain across `app/` and `components/`. Most are created-at or audit dates
+  where day-level drift is cosmetic; the ones that can state a **wrong clinical
+  time** are the patient-facing join page, the patient's own appointment page and
+  the provider visit page. A `no-restricted-syntax` lint rule is the eventual
+  answer.
+- `ProviderDashboard` renders "Start Scribe" with no gate at all. Harmless today,
+  because its window starts today.
+
+### 12.6 A second round, from driving the running stack again
+
+Six more, all found by using the app rather than by a test. None of them were
+visible to the suites, for the same reason as 12.4: four are screens that
+disagree with themselves, and a passing assertion cannot see a contradiction
+between two labels it does not read together.
+
+| What was wrong                                                                                           | Cause                                                                                                                                                                                   | Fix                                                                                                                           |
+| -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| The doctor's dashboard filed a 19:00Z visit under **"Tomorrow"** while the row carried a **"NOW"** badge | `isSameDay` compared `getFullYear/getMonth/getDate`: the **browser's** day. The fetch window was browser-local too                                                                      | Group and fetch on a display-zone date key, derived from the ticking clock so the heading rolls over at the clinic's midnight |
+| "Today's Volume" read 0 against three booked visits                                                      | It counted only visits still **to come**, in the browser's day                                                                                                                          | Count every active visit in the clinic's today, which is what "Scheduled consultations" says                                  |
+| Typing in the patient search changed nothing on screen                                                   | The filter was right; every result lived inside a closed `<select>`                                                                                                                     | Show the match count, say when nothing matched, and select a sole match (never overriding a choice already made)              |
+| An integration suite began failing outside 9-5                                                           | This branch's own working-hours rule, against onboarding's default Mon-Fri 09:00-17:00, on a walk-in booked at `now + 2 min`                                                            | Open that owner-doctor's hours first, as a real owner would; the booking stays on the plain path with no override flag        |
+| "No email or SMS **on file for this patient**" for a patient who had an address                          | `notify()` falls through to the log channel for **either** an unconfigured channel or an unreachable recipient; the string named only the second, and contradicted the comment above it | Name both causes                                                                                                              |
+| The room read "Awaiting consent" beside a finished SOAP note                                             | Both labels keyed on `consentStatus` alone, and the demo conversation never grants consent                                                                                              | Let the note's own state outrank consent; consent still shows while nothing has been captured                                 |
+
+Two judgments worth stating, because both had a tempting shortcut:
+
+**The demo does not forge consent.** It would have fixed the contradiction in
+one line to have `POST /ai-scribe/session/:id/simulate` write
+`consentStatus: GRANTED`. Consent is a record of something a patient actually
+did; a demo must not manufacture one. The labels moved instead.
+
+**The failing test was not silenced with the override flag.** Passing
+`allowOutsideHours: true` would have made it green while quietly retiring what
+the step proves, which is that an ordinary staff booking of a walk-in succeeds.
+Opening the clinician's hours keeps the assertion intact. A scan of the other
+suites found this one alone: it is the only one that builds its clinic through
+the real owner flow, and every other suite uses `createClinicFixture`, which
+opens 00:00-23:59 on all seven weekdays.
+
+`tests/unit/providerDashboardDays.test.ts` pins the day-heading contract with
+the display zone stubbed, so it holds whatever zone the runner is in, and
+states the defect as the two dates that disagreed: 19:00Z on the 14th is still
+the 14th in New York and already the 15th in Kolkata.

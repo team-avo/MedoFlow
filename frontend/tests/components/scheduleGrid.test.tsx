@@ -28,7 +28,7 @@ const apt = (over: Partial<CalendarAppointment> & { id: string }): CalendarAppoi
 })
 
 const column = (appointments: CalendarAppointment[]): ScheduleColumn[] => [
-  { key: DAY, date: new Date(`${DAY}T12:00:00.000Z`), appointments },
+  { key: DAY, appointments },
 ]
 
 describe('ScheduleGrid', () => {
@@ -164,7 +164,6 @@ describe('ScheduleGrid', () => {
     const days = ['2026-12-14', '2026-12-15', '2026-12-16']
     const columns: ScheduleColumn[] = days.map((d, i) => ({
       key: d,
-      date: new Date(`${d}T12:00:00.000Z`),
       appointments: [
         apt({
           id: `a${i}`,
@@ -182,5 +181,56 @@ describe('ScheduleGrid', () => {
   it('shows an empty day without blowing up', () => {
     render(<ScheduleGrid columns={column([])} onSelect={vi.fn()} />)
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+})
+
+describe('ScheduleGrid legibility on a short block', () => {
+  it('keeps the clinician on a 30-minute block and drops the service instead', () => {
+    // The reported defect: at the old row height a 30-minute block had 24px of
+    // content for three lines, so the clinician was clipped out of existence.
+    render(<ScheduleGrid columns={column([apt({ id: 'a' })])} showProvider />)
+    expect(screen.getByText('Dr. Hopper')).toBeInTheDocument()
+    expect(screen.queryByText('Consultation')).not.toBeInTheDocument()
+  })
+
+  it('shows the service as well once the block is an hour long', () => {
+    render(
+      <ScheduleGrid
+        columns={column([
+          apt({ id: 'a', startTime: `${DAY}T09:00:00.000Z`, endTime: `${DAY}T10:00:00.000Z` }),
+        ])}
+        showProvider
+      />
+    )
+    expect(screen.getByText('Dr. Hopper')).toBeInTheDocument()
+    expect(screen.getByText('Consultation')).toBeInTheDocument()
+  })
+
+  it('never loses what a compact block leaves out: hover and the label carry it', () => {
+    render(<ScheduleGrid columns={column([apt({ id: 'a' })])} showProvider />)
+    const block = screen.getByLabelText(/Ada Lovelace at /)
+    expect(block.getAttribute('title')).toContain('Consultation')
+    expect(block.getAttribute('title')).toContain('Dr. Hopper')
+    // The clinician is in the accessible name too, since a screen reader has
+    // neither the hover nor the column header to fall back on.
+    expect(block.getAttribute('aria-label')).toContain('Dr. Hopper')
+  })
+})
+
+describe('ScheduleGrid headers come from the date key', () => {
+  it('reads the same date whatever the display zone', () => {
+    // The header used to be formatted from a separate Date, so it could disagree
+    // with the blocks beneath it. Both now derive from this one key.
+    vi.stubEnv('NEXT_PUBLIC_DISPLAY_TIMEZONE', 'Asia/Kolkata')
+    const { unmount } = render(<ScheduleGrid columns={[{ key: DAY, appointments: [] }]} />)
+    expect(screen.getByText('Mon')).toBeInTheDocument()
+    expect(screen.getByText('14')).toBeInTheDocument()
+    unmount()
+
+    vi.stubEnv('NEXT_PUBLIC_DISPLAY_TIMEZONE', 'America/Los_Angeles')
+    render(<ScheduleGrid columns={[{ key: DAY, appointments: [] }]} />)
+    expect(screen.getByText('Mon')).toBeInTheDocument()
+    expect(screen.getByText('14')).toBeInTheDocument()
+    vi.unstubAllEnvs()
   })
 })

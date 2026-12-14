@@ -15,7 +15,13 @@ import {
   AppPageHeader,
   KPIStatCard,
 } from '@/components/ui-system'
-import { formatDayHeading, formatTime } from '@/lib/timezone'
+import {
+  addDaysToDateKey,
+  dateKeyInZone,
+  formatDateKey,
+  formatTime,
+  startOfDayInZone,
+} from '@/lib/timezone'
 import { PageContainer } from '@/components/layout'
 import { StartingSoonCard } from '@/components/dashboard/StartingSoonCard'
 import { ConnectCalendarPrompt } from '@/components/calendar/ConnectCalendarPrompt'
@@ -35,20 +41,20 @@ import {
 } from 'lucide-react'
 import { cn, getGreetingName } from '@/lib/utils'
 
-function isSameDay(a: Date, b: Date) {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  )
-}
-
-function dayLabel(d: Date, today: Date): string {
-  if (isSameDay(d, today)) return 'Today'
-  const tomorrow = new Date(today)
-  tomorrow.setDate(today.getDate() + 1)
-  if (isSameDay(d, tomorrow)) return 'Tomorrow'
-  return formatDayHeading(d)
+/**
+ * The heading for a calendar day, in the clinic's display zone.
+ *
+ * Takes date KEYS (yyyy-MM-dd), not Dates, for the reason the calendar moved
+ * to keys: comparing `getFullYear/getMonth/getDate` asks the BROWSER which day
+ * an instant falls on, so a visit at 19:00Z today was filed under "Tomorrow"
+ * for a viewer east of the clinic while the row beside it still said "NOW".
+ * A key already carries the clinic's answer, so the heading cannot disagree
+ * with the time printed underneath it.
+ */
+export function dayLabelForKey(key: string, todayKey: string): string {
+  if (key === todayKey) return 'Today'
+  if (key === addDaysToDateKey(todayKey, 1)) return 'Tomorrow'
+  return formatDateKey(key, { weekday: 'long', month: 'short', day: 'numeric' })
 }
 
 /**
@@ -81,28 +87,32 @@ function ProviderDashboardContent() {
   const { user } = useAuth()
   const clinicId = user?.clinicId ?? ''
 
-  // Today (00:00 local) → 7 days out, so the dashboard can surface the next
-  // few days of AI-Scribe-ready sessions, not just today.
-  const today = React.useMemo(() => {
-    const d = new Date()
-    d.setHours(0, 0, 0, 0)
-    return d
+  // Live clock: recompute "in 5 min" countdowns every 30 s.
+  const [now, setNow] = React.useState<Date>(() => new Date())
+  React.useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 30_000)
+    return () => clearInterval(t)
   }, [])
-  const rangeEnd = React.useMemo(() => {
-    const d = new Date(today)
-    d.setDate(d.getDate() + 7)
-    d.setHours(23, 59, 59, 999)
-    return d
-  }, [today])
-  const todayEnd = React.useMemo(() => {
-    const d = new Date(today)
-    d.setHours(23, 59, 59, 999)
-    return d
-  }, [today])
+
+  // The clinic's today, 00:00 → 7 days out, so the dashboard can surface the
+  // next few days of AI-Scribe-ready sessions, not just today. The window is
+  // built from a display-zone date key rather than the browser's midnight, so
+  // the day it fetches is the day it draws. Derived from the ticking clock, so
+  // a dashboard left open overnight rolls over to the clinic's new day instead
+  // of heading yesterday's visits "Today"; the key is a string, so the 30 s
+  // tick does not churn the query.
+  const todayKey = React.useMemo(() => dateKeyInZone(now), [now])
+  const rangeStart = React.useMemo(() => startOfDayInZone(todayKey), [todayKey])
+  // This list endpoint filters `gte`/`lte` (unlike the half-open calendar
+  // window), so the end is the last instant of day 7, not the start of day 8.
+  const rangeEnd = React.useMemo(
+    () => new Date(startOfDayInZone(addDaysToDateKey(todayKey, 8)).getTime() - 1),
+    [todayKey]
+  )
 
   const { data: appointments = [], isLoading: appointmentsLoading } = useQuery({
-    queryKey: ['provider-appointments', today.toISOString(), rangeEnd.toISOString()],
-    queryFn: () => getProviderAppointments(today, rangeEnd),
+    queryKey: ['provider-appointments', todayKey],
+    queryFn: () => getProviderAppointments(rangeStart, rangeEnd),
     enabled: !!clinicId,
   })
 
@@ -111,13 +121,6 @@ function ProviderDashboardContent() {
     queryFn: () => getTreatmentPlans('ACTIVE'),
     enabled: !!clinicId,
   })
-
-  // Live clock: recompute "in 5 min" countdowns every 30 s.
-  const [now, setNow] = React.useState<Date>(() => new Date())
-  React.useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 30_000)
-    return () => clearInterval(t)
-  }, [])
 
   const upcoming = React.useMemo(() => {
     return (appointments || [])
@@ -130,7 +133,21 @@ function ProviderDashboardContent() {
       .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
   }, [appointments, now])
 
-  const todaysUpcoming = upcoming.filter((a) => new Date(a.startTime) <= todayEnd)
+  const todaysUpcoming = upcoming.filter((a) => dateKeyInZone(a.startTime) === todayKey)
+
+  // "Today's Volume" counts every visit booked for the clinic's today, not
+  // just the ones still to come: a card labelled "Scheduled consultations"
+  // that empties as the day is worked reads like the schedule vanished.
+  const todaysVolume = React.useMemo(
+    () =>
+      (appointments || []).filter(
+        (a) =>
+          a.status !== 'CANCELLED' &&
+          a.status !== 'NO_SHOW' &&
+          dateKeyInZone(a.startTime) === todayKey
+      ).length,
+    [appointments, todayKey]
+  )
 
   const currentAppointment =
     upcoming.find((a) => new Date(a.startTime) <= now && new Date(a.endTime) >= now) || upcoming[0]
@@ -139,14 +156,12 @@ function ProviderDashboardContent() {
   const grouped = React.useMemo(() => {
     const groups = new Map<string, { label: string; items: typeof upcoming }>()
     for (const apt of upcoming.slice(0, 10)) {
-      const d = new Date(apt.startTime)
-      const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
-      const label = dayLabel(d, today)
-      if (!groups.has(key)) groups.set(key, { label, items: [] })
+      const key = dateKeyInZone(apt.startTime)
+      if (!groups.has(key)) groups.set(key, { label: dayLabelForKey(key, todayKey), items: [] })
       groups.get(key)!.items.push(apt)
     }
     return Array.from(groups.values())
-  }, [upcoming, today])
+  }, [upcoming, todayKey])
 
   // Pick a sensible "next break", a 30+ minute gap between visits, or a
   // default mid-day marker if the schedule is empty.
@@ -249,7 +264,7 @@ function ProviderDashboardContent() {
       <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
         <KPIStatCard
           label="Today's Volume"
-          value={isLoading ? '...' : todaysUpcoming.length}
+          value={isLoading ? '...' : todaysVolume}
           icon={CalendarDays}
           description="Scheduled consultations"
           iconClassName="text-[#0D9488] bg-[#F0FDFA]"
