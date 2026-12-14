@@ -15,6 +15,7 @@
 import { PrismaClient, Role } from '@prisma/client'
 import * as argon2 from 'argon2'
 import { seedBookingWorld, seedCatalogue } from './demoWorld'
+import { DEFAULT_ONBOARDING_TEMPLATE } from '../src/config/defaultPatientForms'
 
 const prisma = new PrismaClient()
 
@@ -97,7 +98,31 @@ async function main() {
   //    data to render against.
   await seedBookingWorld(prisma, clinic.id)
 
+  // 6) F1: the clinic's onboarding form (with the locked recording-consent
+  //    question). No answers are seeded, so a seeded patient meets the
+  //    consultation-room check until the form is filled in.
+  await ensureOnboardingForm(clinic.id)
+
   print(tenant.name, clinic.name)
+}
+
+/** One active onboarding form per clinic, created once (idempotent by kind). */
+async function ensureOnboardingForm(clinicId: string): Promise<void> {
+  const existing = await prisma.formTemplate.findFirst({
+    where: { clinicId, kind: 'ONBOARDING', isActive: true },
+    select: { id: true },
+  })
+  if (existing) return
+  await prisma.formTemplate.create({
+    data: {
+      clinicId,
+      name: DEFAULT_ONBOARDING_TEMPLATE.name,
+      description: DEFAULT_ONBOARDING_TEMPLATE.description,
+      scope: 'CLINIC',
+      kind: 'ONBOARDING',
+      fields: DEFAULT_ONBOARDING_TEMPLATE.fields as object[],
+    },
+  })
 }
 
 /**
