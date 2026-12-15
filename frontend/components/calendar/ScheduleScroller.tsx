@@ -9,8 +9,14 @@ import { isTodayKey, zonedParts } from '@/lib/timezone'
 interface ScheduleScrollerProps {
   /** The same columns handed to ScheduleGrid; read only to find the first visit. */
   columns: ScheduleColumn[]
-  /** Height of the viewport. The grid inside is always a full day tall. */
   className?: string
+  /**
+   * Viewport height. An inline style rather than an arbitrary Tailwind class,
+   * because a value like `min(68vh,760px)` only reaches the stylesheet if the
+   * scanner emits it, and a height that silently fails to apply would give
+   * back the unbounded page this component exists to cap.
+   */
+  height?: string
   children: React.ReactNode
 }
 
@@ -45,7 +51,7 @@ export function openAtMinutes(columns: ScheduleColumn[], now: Date = new Date())
  * to set scrollTop on mount and Radix keeps its viewport element to itself.
  * It scrolls both ways, so the week's horizontal swipe still works.
  */
-export function ScheduleScroller({ columns, className, children }: ScheduleScrollerProps) {
+export function ScheduleScroller({ columns, className, height, children }: ScheduleScrollerProps) {
   const ref = React.useRef<HTMLDivElement>(null)
   // Only the day being looked at should move the scroll. Re-running this on
   // every data change would yank the pane back under a user who had scrolled
@@ -60,7 +66,11 @@ export function ScheduleScroller({ columns, className, children }: ScheduleScrol
   }, [anchor])
 
   return (
-    <div ref={ref} className={cn('overflow-auto overscroll-contain', className)}>
+    <div
+      ref={ref}
+      style={height ? { height } : undefined}
+      className={cn('overflow-auto overscroll-contain', className)}
+    >
       {children}
     </div>
   )

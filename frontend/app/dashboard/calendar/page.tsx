@@ -324,7 +324,8 @@ export default function CalendarPage() {
               the card. */}
           <ScheduleScroller
             columns={columns}
-            className="h-[min(68vh,760px)] w-full border-t border-slate-100"
+            height="min(68vh, 760px)"
+            className="w-full border-t border-slate-100"
           >
             <ScheduleGrid
               columns={columns}
