@@ -9,7 +9,8 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog'
-import { dateKeyInZone, formatSlotTime, formatTime, formatWeekdayDate } from '@/lib/timezone'
+import { dateKeyInZone, formatTime, formatWeekdayDate } from '@/lib/timezone'
+import { SlotPicker } from '@/components/ui-system'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useQuery } from '@tanstack/react-query'
@@ -197,23 +198,15 @@ export function RescheduleDialog({
             ) : slots.length === 0 ? (
               <p className="text-sm text-slate-600">No valid slots are available for this date.</p>
             ) : (
-              <div className="grid grid-cols-2 gap-2">
-                {slots.map((slot) => (
-                  <button
-                    key={`${slot.providerId}-${slot.start}`}
-                    type="button"
-                    aria-pressed={selectedSlot?.start === slot.start}
-                    onClick={() => void handlePickSlot(slot)}
-                    className={`rounded-md border px-3 py-2 text-sm ${
-                      selectedSlot?.start === slot.start
-                        ? 'border-primary-600 bg-primary-50 text-primary-700'
-                        : 'border-border hover:bg-muted'
-                    }`}
-                  >
-                    {formatSlotTime(slot.start, date)}
-                  </button>
-                ))}
-              </div>
+              // Two columns, not four: this dialog is sm:max-w-md, so a wider
+              // grid would clip the times rather than show more of them.
+              <SlotPicker
+                slots={slots}
+                date={date}
+                selectedStart={selectedSlot?.start ?? null}
+                onSelect={(slot) => void handlePickSlot(slot)}
+                columns={2}
+              />
             )}
           </div>
           <DialogFooter>

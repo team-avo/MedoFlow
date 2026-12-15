@@ -24,8 +24,8 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { AppCombobox } from '@/components/ui-system'
-import { dateKeyInZone, formatSlotTime } from '@/lib/timezone'
+import { AppCombobox, SlotPicker } from '@/components/ui-system'
+import { dateKeyInZone, formatSlotTime, isTodayKey } from '@/lib/timezone'
 import { getClinicPatients, contactLabel, type ClinicPatient } from '@/lib/patientApi'
 import {
   createClinicPatient,
@@ -573,27 +573,29 @@ export function NewAppointmentDialog({
                     <p className="text-sm text-slate-600">Loading times…</p>
                   ) : slots.length === 0 ? (
                     <p className="text-sm text-slate-600">
-                      No open times on this date. &quot;Walk-in, now&quot; still books today.
+                      {/* Past times are no longer offered (P0c), so this now also
+                          shows late in a day whose morning was free. The walk-in
+                          escape hatch is the right thing to point at -- but only
+                          for today: pickWalkInNow resets the date to today, so
+                          promising it on a date three weeks out was a lie. */}
+                      {isTodayKey(date)
+                        ? 'No open times left today. "Walk-in, now" still books a time.'
+                        : 'No open times on this date.'}
                     </p>
                   ) : (
-                    <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                      {slots.map((s) => (
-                        <button
-                          key={s.start}
-                          type="button"
-                          data-testid="slot-option"
-                          aria-pressed={slot?.start === s.start}
-                          onClick={() => setSlot(s)}
-                          className={`rounded-md border px-2 py-1.5 text-sm ${
-                            slot?.start === s.start
-                              ? 'border-brand bg-brand-soft text-brand-strong'
-                              : 'border-border hover:bg-muted'
-                          }`}
-                        >
-                          {formatSlotTime(s.start, date)}
-                        </button>
-                      ))}
-                    </div>
+                    // Capped here, unlike the other two dialogs: this one has
+                    // the most fields under it, and an all-day provider on
+                    // 30-minute steps is ~48 buttons, which pushed Book off
+                    // the bottom. The DialogContent already scrolls, so this
+                    // is a nested scroller -- the lesser of the two evils.
+                    <SlotPicker
+                      slots={slots}
+                      date={date}
+                      selectedStart={slot?.start ?? null}
+                      onSelect={setSlot}
+                      columns={4}
+                      maxHeight="min(38vh, 300px)"
+                    />
                   )}
                   {slot && (
                     <p className="text-xs text-slate-600" data-testid="chosen-time">

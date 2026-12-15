@@ -17,11 +17,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { dateKeyInZone, formatSlotTime } from '@/lib/timezone'
+import { dateKeyInZone } from '@/lib/timezone'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { RecurringConflictModal } from '@/components/RecurringConflictModal'
-import { AppCombobox } from '@/components/ui-system'
+import { AppCombobox, SlotPicker } from '@/components/ui-system'
 import { getClinicPatients, contactLabel } from '@/lib/patientApi'
 import { getClinicServices } from '@/lib/serviceApi'
 import { getAvailability, getClinicProviders } from '@/lib/providerApi'
@@ -266,23 +266,13 @@ export function RecurringSeriesDialog({
               ) : slots.length === 0 ? (
                 <p className="text-sm text-slate-600">No open times on this date.</p>
               ) : (
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                  {slots.map((s) => (
-                    <button
-                      key={s.start}
-                      type="button"
-                      aria-pressed={slot?.start === s.start}
-                      onClick={() => setSlot(s)}
-                      className={`rounded-md border px-2 py-1.5 text-sm ${
-                        slot?.start === s.start
-                          ? 'border-primary-600 bg-primary-50 text-primary-700'
-                          : 'border-border hover:bg-muted'
-                      }`}
-                    >
-                      {formatSlotTime(s.start, date)}
-                    </button>
-                  ))}
-                </div>
+                <SlotPicker
+                  slots={slots}
+                  date={date}
+                  selectedStart={slot?.start ?? null}
+                  onSelect={setSlot}
+                  columns={4}
+                />
               )}
             </fieldset>
             <DialogFooter>
