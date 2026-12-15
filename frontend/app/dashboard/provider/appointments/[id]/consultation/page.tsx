@@ -12,6 +12,9 @@ import {
   getVisitByAppointment,
 } from '@/lib/patientApi'
 import { EntitlementsBadge } from '@/components/patient/EntitlementsBadge'
+import { SilentRecordingPrompt } from '@/components/consultation/SilentRecordingPrompt'
+import { useSilentRecordingPrompt } from '@/hooks/useSilentRecordingPrompt'
+import { DEFAULT_SILENCE_MS } from '@/lib/idleRecording'
 import { apiErrorOf, type ApiErrorInfo } from '@/lib/apiError'
 import { startConsultationRecordingFlow } from '@/lib/consultationRecordingFlow'
 import { useAudioRecorder } from '@/hooks/useAudioRecorder'
@@ -156,6 +159,9 @@ export default function ConsultationRoomPage() {
   // Handlers are defined further down; the autostart effect calls the latest.
   const handleStartRecordingRef = useRef<() => Promise<void>>(async () => undefined)
   const handleStartVideoCallRef = useRef<() => Promise<void>>(async () => undefined)
+  // F7 reaches the end chain through this: handleCallEnded is rebuilt every
+  // render, and the silence hook must not depend on its identity.
+  const handleCallEndedRef = useRef<() => void>(() => undefined)
 
   const recorder = useAudioRecorder()
   const toast = useAppToast()
@@ -414,6 +420,41 @@ export default function ConsultationRoomPage() {
 
   handleStartRecordingRef.current = handleStartRecording
   handleStartVideoCallRef.current = handleStartVideoCall
+  handleCallEndedRef.current = handleCallEnded
+
+  /**
+   * F7: a recording nobody stopped.
+   *
+   * Gated off while a Jitsi call is live. There the patient only reaches the
+   * microphone as speaker bleed, so a provider on headphones produces none at
+   * all and an ordinary consultation reads as silence; participant presence is
+   * the honest signal, and CTO-35 already watches it. F7 owns in-person and
+   * audio-only, CTO-35 owns video.
+   */
+  const silence = useSilentRecordingPrompt({
+    stream: recorder.stream,
+    active: recorder.isRecording && !videoActive,
+    onAutoEnd: () => {
+      const after = Math.round(DEFAULT_SILENCE_MS / 1000)
+      if (session) {
+        void consultationApi.recordingAutoEnded(session.id, after).catch(() => undefined)
+      }
+      toast.info('Nobody was speaking, so the recording ended and is being written up')
+      handleCallEndedRef.current()
+    },
+  })
+
+  // A new caption line is independent evidence that someone spoke, and costs
+  // nothing. Only ever used as a positive signal, never its absence.
+  // Depends on the caption count and on `note` alone. `silence` itself is a
+  // fresh object every render, and this page re-renders once a second while
+  // recording, so depending on it would mark activity every second and the
+  // room would never fall silent at all.
+  const captionCount = live.lines.length
+  const noteSpeech = silence.note
+  useEffect(() => {
+    if (captionCount > 0) noteSpeech()
+  }, [captionCount, noteSpeech])
 
   const handleStopRecording = async () => {
     if (!session) return
@@ -676,6 +717,16 @@ export default function ConsultationRoomPage() {
           onUpload: () => void handleUploadAndTranscribe(),
         }}
       />
+
+      {/* F7: asks before ending a recording nobody is talking into. Below the
+          sticky controls in normal flow, so it never covers Stop recording. */}
+      <div className="mb-6">
+        <SilentRecordingPrompt
+          secondsLeft={silence.secondsLeft}
+          onKeep={silence.keepRecording}
+          onEnd={silence.endNow}
+        />
+      </div>
 
       {/* Error banner */}
       {error && (

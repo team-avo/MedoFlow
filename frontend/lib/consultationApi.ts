@@ -162,6 +162,17 @@ export const videoAutoEnded = async (sessionId: string): Promise<void> => {
   await api.post(`/consultations/${sessionId}/video/auto-ended`)
 }
 
+/**
+ * POST /consultations/:id/recording/auto-ended (F7): a silent recording ended
+ * itself. Audited with ids and the silence window only.
+ */
+export const recordingAutoEnded = async (
+  sessionId: string,
+  afterSeconds: number
+): Promise<void> => {
+  await api.post(`/consultations/${sessionId}/recording/auto-ended`, { afterSeconds })
+}
+
 /** POST /consultations/:id/recording/start */
 export const startRecording = async (
   sessionId: string,

@@ -262,3 +262,85 @@ describe('auto-ended idle call (CTO-35)', () => {
     ).toBe(404)
   })
 })
+
+/**
+ * F7 itself is for in-person and audio-only visits, but a consultation session
+ * only exists at booking time for a virtual one, and the endpoint does not look
+ * at the mode. Booked VIRTUAL here purely to have a session to audit against.
+ */
+describe('auto-ended silent recording (F7)', () => {
+  it('is audited with ids and the reason, by the session provider alone', async () => {
+    const res = await book(patient, { ...slot(14, 9), mode: 'VIRTUAL' })
+    const session = await adminDb.consultationSession.findFirstOrThrow({
+      where: { appointmentId: res.body.data.appointment.id },
+    })
+
+    const ok = await api(server.url, `/consultations/${session.id}/recording/auto-ended`, {
+      token: provider,
+      body: { afterSeconds: 60 },
+    })
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200)
+
+    const rows = await adminDb.auditLog.findMany({
+      where: { entityId: session.id, action: 'RECORDING_AUTO_ENDED' },
+    })
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.newValue).toEqual({ reason: 'silence', afterSeconds: 60 })
+    // Nothing about the consultation itself: no transcript, no loudness trace.
+    expect(Object.keys(rows[0]!.newValue as object)).toHaveLength(2)
+    expect(rows[0]!.oldValue).toBeNull()
+
+    // The patient's browser never records, so unlike the video endpoint this
+    // one refuses them outright.
+    expect(
+      (
+        await api(server.url, `/consultations/${session.id}/recording/auto-ended`, {
+          token: patient,
+          body: { afterSeconds: 60 },
+        })
+      ).status
+    ).toBe(403)
+
+    const other = await createClinicFixture('recording-other')
+    const stranger = (await login(server.url, other.users.provider.email)).accessToken
+    expect(
+      (
+        await api(server.url, `/consultations/${session.id}/recording/auto-ended`, {
+          token: stranger,
+          body: { afterSeconds: 60 },
+        })
+      ).status
+    ).toBe(404)
+  })
+
+  it('clamps a silly silence window instead of logging it', async () => {
+    const res = await book(patient, { ...slot(15, 9), mode: 'VIRTUAL' })
+    const session = await adminDb.consultationSession.findFirstOrThrow({
+      where: { appointmentId: res.body.data.appointment.id },
+    })
+    const ok = await api(server.url, `/consultations/${session.id}/recording/auto-ended`, {
+      token: provider,
+      body: { afterSeconds: 9_999_999 },
+    })
+    expect(ok.status).toBe(200)
+    const row = await adminDb.auditLog.findFirstOrThrow({
+      where: { entityId: session.id, action: 'RECORDING_AUTO_ENDED' },
+    })
+    expect(row.newValue).toEqual({ reason: 'silence', afterSeconds: 3600 })
+  })
+
+  it('404s an unknown session', async () => {
+    expect(
+      (
+        await api(
+          server.url,
+          '/consultations/00000000-0000-0000-0000-000000000000/recording/auto-ended',
+          {
+            token: provider,
+            body: { afterSeconds: 60 },
+          }
+        )
+      ).status
+    ).toBe(404)
+  })
+})

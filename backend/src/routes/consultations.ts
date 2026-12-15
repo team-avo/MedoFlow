@@ -119,6 +119,14 @@ router.post(
   consultationController.videoAutoEnded
 )
 
+// F7: a silent recording ended itself (audited, ids and the reason only).
+// Provider only: only a provider's browser records.
+router.post(
+  '/:id/recording/auto-ended',
+  authorize(Role.PROVIDER),
+  consultationController.recordingAutoEnded
+)
+
 router.get('/:id', authorize(Role.PROVIDER, Role.PATIENT), consultationController.getSession)
 
 export default router
