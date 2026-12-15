@@ -29,13 +29,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area'
 import { AppointmentSheet } from '@/components/calendar/AppointmentSheet'
 import {
   ScheduleGrid,
   STATUS_LEGEND,
   type ScheduleColumn,
 } from '@/components/calendar/ScheduleGrid'
+import { ScheduleScroller } from '@/components/calendar/ScheduleScroller'
 import { format } from 'date-fns'
 import { cn } from '@/lib/utils'
 import { MedoflowLoader } from '@/components/common/MedoflowLoader'
@@ -318,7 +318,14 @@ export default function CalendarPage() {
               <ChevronRight className="h-3 w-3" aria-hidden />
             </p>
           )}
-          <ScrollArea className="w-full">
+          {/* A bounded viewport over a full-day grid. Before this the grid
+              had no height cap, so the PAGE grew to the height of the whole
+              schedule and the last visit of the day sat against the bottom of
+              the card. */}
+          <ScheduleScroller
+            columns={columns}
+            className="h-[min(68vh,760px)] w-full border-t border-slate-100"
+          >
             <ScheduleGrid
               columns={columns}
               showProvider={showProvider}
@@ -328,8 +335,7 @@ export default function CalendarPage() {
                 setSheetOpen(true)
               }}
             />
-            <ScrollBar orientation="horizontal" className="bg-slate-50" />
-          </ScrollArea>
+          </ScheduleScroller>
         </CardContent>
       </Card>
 

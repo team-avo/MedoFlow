@@ -1,0 +1,67 @@
+'use client'
+
+import React from 'react'
+import { cn } from '@/lib/utils'
+import { GRID_HEADER_PX, PX_PER_MINUTE, type ScheduleColumn } from './ScheduleGrid'
+import { getAppointmentPosition, WORKING_START_HOUR } from '@/lib/calendarUtils'
+import { isTodayKey, zonedParts } from '@/lib/timezone'
+
+interface ScheduleScrollerProps {
+  /** The same columns handed to ScheduleGrid; read only to find the first visit. */
+  columns: ScheduleColumn[]
+  /** Height of the viewport. The grid inside is always a full day tall. */
+  className?: string
+  children: React.ReactNode
+}
+
+/**
+ * Which minute of the day the pane should open on.
+ *
+ * The grid covers all twenty-four hours, so left alone it would open at
+ * midnight and show nothing but empty rows. It opens instead on the earlier of
+ * the working day and the first visit on screen, with a short lead-in, so an
+ * early-morning visit is never the thing you have to go looking for. When the
+ * period includes today, "now" counts as something worth being able to see.
+ *
+ * Exported for the test: this is a pure function of the columns and the clock.
+ */
+export function openAtMinutes(columns: ScheduleColumn[], now: Date = new Date()): number {
+  const starts = columns.flatMap((col) =>
+    col.appointments.map((a) => getAppointmentPosition(a.startTime, a.endTime).topMinutes)
+  )
+  const candidates = [WORKING_START_HOUR * 60, ...starts]
+  if (columns.some((col) => isTodayKey(col.key, now))) {
+    const { hour, minute } = zonedParts(now)
+    candidates.push(hour * 60 + minute)
+  }
+  // Half an hour of lead-in, so the earliest thing is not flush with the top.
+  return Math.max(0, Math.min(...candidates) - 30)
+}
+
+/**
+ * The viewport a full-day grid lives in.
+ *
+ * A plain overflow div rather than the themed ScrollArea, because this needs
+ * to set scrollTop on mount and Radix keeps its viewport element to itself.
+ * It scrolls both ways, so the week's horizontal swipe still works.
+ */
+export function ScheduleScroller({ columns, className, children }: ScheduleScrollerProps) {
+  const ref = React.useRef<HTMLDivElement>(null)
+  // Only the day being looked at should move the scroll. Re-running this on
+  // every data change would yank the pane back under a user who had scrolled
+  // somewhere else, for instance when a poll returns.
+  const anchor = columns.map((c) => c.key).join(',')
+
+  React.useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.scrollTop = GRID_HEADER_PX + openAtMinutes(columns) * PX_PER_MINUTE
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anchor])
+
+  return (
+    <div ref={ref} className={cn('overflow-auto overscroll-contain', className)}>
+      {children}
+    </div>
+  )
+}

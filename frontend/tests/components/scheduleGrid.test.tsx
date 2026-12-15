@@ -100,12 +100,58 @@ describe('ScheduleGrid', () => {
     vi.unstubAllEnvs()
   })
 
-  it('labels the top of each hour only', () => {
+  it('labels every hour exactly once', () => {
     render(<ScheduleGrid columns={column([])} />)
-    // The old grid labelled every 30-minute row, so the rail read
-    // "6 AM, 6 AM, 7 AM, 7 AM, ...".
+    // Rows are hourly now, so each hour appears once and none is blank. The
+    // older failure this guards against was the opposite: a label on every
+    // 30-minute row, so the rail read "6 AM, 6 AM, 7 AM, 7 AM, ...".
     expect(screen.getAllByText('6 AM')).toHaveLength(1)
     expect(screen.getAllByText('7 AM')).toHaveLength(1)
+  })
+
+  it('covers the whole day, midnight to midnight', () => {
+    render(<ScheduleGrid columns={column([])} />)
+    // The grid used to begin at 6 AM and stop at 9 PM, so a visit outside
+    // those hours was fetched and then hidden. These four labels are the
+    // corners of the day that did not exist.
+    for (const label of ['12 AM', '5 AM', '9 PM', '11 PM']) {
+      expect(screen.getAllByText(label)).toHaveLength(1)
+    }
+  })
+
+  it('draws a visit at either end of the day, where the old grid lost it', () => {
+    // Pinned, because these are exact offsets and the fixtures are in UTC:
+    // unstubbed, the runner's own zone would shift them.
+    vi.stubEnv('NEXT_PUBLIC_DISPLAY_TIMEZONE', 'UTC')
+    render(
+      <ScheduleGrid
+        columns={column([
+          apt({
+            id: 'dawn',
+            patient: { id: 'p-dawn', name: 'Dawn Patient' },
+            startTime: `${DAY}T05:30:00.000Z`,
+            endTime: `${DAY}T06:00:00.000Z`,
+          }),
+          apt({
+            id: 'night',
+            patient: { id: 'p-night', name: 'Night Patient' },
+            startTime: `${DAY}T22:00:00.000Z`,
+            endTime: `${DAY}T22:30:00.000Z`,
+          }),
+        ])}
+      />
+    )
+    const top = (label: RegExp) => (screen.getByLabelText(label) as HTMLElement).style.top
+
+    // Exact offsets, because "not at the top" is not a strong enough claim:
+    // the old geometry clamped a 5:30 visit to the 6 AM row and still gave it
+    // a 4px offset, so it would have passed a weaker test while being drawn
+    // half an hour late. 330 minutes * 1.6 px + the 2px half-gap.
+    expect(top(/Dawn Patient at /)).toBe(`${330 * 1.6 + 2}px`)
+    // 22:00 is beyond the old grid's last row entirely, where the overlay's
+    // overflow-hidden made it invisible.
+    expect(top(/Night Patient at /)).toBe(`${1320 * 1.6 + 2}px`)
+    vi.unstubAllEnvs()
   })
 
   it('renders a visit that does not start on the half hour', () => {
