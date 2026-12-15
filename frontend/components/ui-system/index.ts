@@ -3,6 +3,8 @@ export { AppCard, AppCardHeader, AppCardTitle, AppCardContent, AppCardFooter } f
 export { AppInput } from './AppInput'
 export { AppSelect } from './AppSelect'
 export type { AppSelectOption, AppSelectProps } from './AppSelect'
+export { AppCombobox } from './AppCombobox'
+export type { AppComboboxOption, AppComboboxProps } from './AppCombobox'
 export { PasswordInput } from './PasswordInput'
 export { AppBadge } from './AppBadge'
 export { AppFormField } from './AppFormField'
