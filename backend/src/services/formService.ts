@@ -18,6 +18,7 @@ import * as patientMembershipService from './patientMembershipService'
 import {
   assertAnswersMatchTemplate,
   consentFieldProblem,
+  stampConsentWording,
   type FormAnswers,
 } from '../validation/clinicalRecordsSchemas'
 
@@ -197,7 +198,12 @@ export const getTemplateById = async (id: string, where: ClinicWhere = {}) => {
 
 /**
  * F1: what each kind allows on update. The kind itself never changes.
- *  - ONBOARDING stays clinic-wide and keeps its consent question unchanged.
+ *  - ONBOARDING stays clinic-wide and keeps its consent question: F9 lets a
+ *    clinic reword it, but not change what its Yes/No answers mean.
+ *
+ * This is the ONLY consent check on the update path. formTemplateUpdateSchema
+ * cannot see the stored kind, so it does not and must not carry one; any future
+ * write path that skips updateTemplate skips the rule entirely.
  *  - INTAKE stays clinic-scoped (it follows its doctor, not a service).
  *  - Only INTAKE has a lead time.
  */
@@ -380,13 +386,24 @@ export const submitResponse = async (params: {
     }
   }
 
+  // F9: pin the consent wording this patient actually saw. The question is the
+  // clinic's to reword, so the template's current label cannot be trusted to
+  // describe an answer given months ago. Stamped here, from the template this
+  // function loaded itself, so all three submit paths are covered at once and
+  // nothing a client sends can survive.
+  const responses = stampConsentWording(
+    template.kind,
+    template.fields,
+    params.responses as Record<string, unknown>
+  ) as Prisma.InputJsonValue
+
   const response = await prisma.formResponse.create({
     data: {
       clinicId: params.clinicId,
       templateId: params.templateId,
       patientId: params.patientId,
       appointmentId: params.appointmentId ?? null,
-      responses: params.responses,
+      responses,
     },
   })
 

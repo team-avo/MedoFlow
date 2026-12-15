@@ -24,6 +24,8 @@ export const LIMITS = {
   fieldLabelMax: 200,
   optionsMax: 100,
   answerMax: 5000,
+  /** F9: the body of a terms block, which a patient reads rather than answers. */
+  fieldContentMax: 5000,
 } as const
 
 const id = z.string().trim().min(1).max(LIMITS.idMax)
@@ -121,7 +123,15 @@ export const prescriptionFormSchema = z.object({ notes: prescriptionNotes })
 
 // ── Intake form templates ──────────────────────────────────────────────────
 
-export const FORM_FIELD_TYPES = ['text', 'textarea', 'number', 'checkbox', 'select'] as const
+export const FORM_FIELD_TYPES = [
+  'text',
+  'textarea',
+  'number',
+  'checkbox',
+  'select',
+  /** F9 (H2): read-only text. Heading in `label`, body in `content`. */
+  'terms',
+] as const
 
 /**
  * CTO-21: a conditional follow-up on a yes/no question. When it's answered
@@ -180,6 +190,8 @@ export const formFieldSchema = z
       .max(LIMITS.optionsMax)
       .optional(),
     followUp: followUpSchema.optional(),
+    /** F9: the body of a terms block. Only a terms block has one. */
+    content: z.string().trim().min(1).max(LIMITS.fieldContentMax).optional(),
   })
   .refine((f) => f.type !== 'select' || (f.options?.length ?? 0) > 0, {
     message: 'A select field needs at least one option',
@@ -189,12 +201,31 @@ export const formFieldSchema = z
     message: 'A follow-up needs a checkbox or a select with a "yes" option',
     path: ['followUp'],
   })
+  .refine((f) => f.type !== 'terms' || (f.content?.trim().length ?? 0) > 0, {
+    message: 'A terms block needs its text',
+    path: ['content'],
+  })
+  .refine((f) => f.type === 'terms' || f.content === undefined, {
+    message: 'Only a terms block has text',
+    path: ['content'],
+  })
+  .refine(
+    (f) =>
+      f.type !== 'terms' ||
+      (!f.required && f.placeholder === undefined && !f.options && !f.followUp),
+    {
+      message: 'A terms block is read-only: it takes no answer',
+      path: ['type'],
+    }
+  )
 
 const formFields = z
   .array(formFieldSchema)
   .min(1, 'A form needs at least one field')
   .max(LIMITS.templateFieldsMax)
   .refine((fs) => new Set(fs.map((f) => f.id)).size === fs.length, 'Field ids must be unique')
+  // F9: terms blocks take no answer, so a form made only of them asks nothing.
+  .refine((fs) => fs.some((f) => f.type !== 'terms'), 'A form needs at least one question')
 
 const scopeTargets = (t: {
   scope?: 'CLINIC' | 'DISCIPLINE' | 'SERVICE'
@@ -222,7 +253,8 @@ export const leadMinutesSchema = z
   .max(INTAKE_LEAD_MINUTES_MAX, `Send it at most ${INTAKE_LEAD_MINUTES_MAX} minutes before`)
 
 /**
- * The onboarding form's locked recording-consent question. Mirror of
+ * The onboarding form's DEFAULT recording-consent question (F9: a clinic may
+ * reword the question and both answers, but not what they mean). Mirror of
  * backend/src/config/defaultPatientForms.ts; the shared validation cases pin
  * both copies, so an edit on one side alone fails CI.
  */
@@ -239,18 +271,52 @@ export const RECORDING_CONSENT_FIELD = {
   ],
 } as const
 
+/**
+ * F9: what a clinic may NOT change about the consent question. Wording is out
+ * of the key (label, option labels, placeholder); meaning stays in. Mirror of
+ * backend/src/validation/clinicalRecordsSchemas.ts, which carries the full
+ * reasoning for each frozen part.
+ */
 const consentKey = (f: Record<string, unknown>) =>
-  JSON.stringify([f.id, f.type, f.label, f.required === true, f.options, f.placeholder, f.followUp])
+  JSON.stringify([
+    f.id,
+    f.type,
+    f.required === true,
+    Array.isArray(f.options)
+      ? (f.options as { value?: unknown }[]).map((o) => o?.value)
+      : f.options,
+    f.followUp,
+  ])
 
 const CONSENT_KEY = consentKey(RECORDING_CONSENT_FIELD as unknown as Record<string, unknown>)
 
-/** The onboarding form must keep the consent question exactly as defined. */
+const consentOptionLabels = (f: Record<string, unknown>): string[] =>
+  Array.isArray(f.options)
+    ? (f.options as { label?: unknown }[]).map((o) => String(o?.label ?? '').trim())
+    : []
+
+/**
+ * The onboarding form must keep the consent question. Its wording is the
+ * clinic's to write; what the answer means is not.
+ */
 export function consentFieldProblem(fields: unknown): string | null {
   const list = Array.isArray(fields) ? (fields as Record<string, unknown>[]) : []
   const field = list.find((f) => f && f.id === RECORDING_CONSENT_FIELD_ID)
   if (!field) return 'The onboarding form must keep the recording-consent question'
-  if (consentKey(field) !== CONSENT_KEY) return "The recording-consent question can't be changed"
+  if (consentKey(field) !== CONSENT_KEY)
+    return "The recording-consent question can be reworded, but its Yes/No answers can't be changed"
+  const labels = consentOptionLabels(field)
+  if (labels.some((l) => l.length === 0)) return 'Both recording-consent answers need wording'
+  if (new Set(labels).size !== labels.length) return 'The Yes and No answers must read differently'
   return null
+}
+
+/** F9: where a response keeps the consent wording the patient actually saw. */
+export const CONSENT_SNAPSHOT_SUFFIX = '__consentShown'
+
+export interface ConsentSnapshot {
+  label: string
+  options: { value: string; label: string }[]
 }
 
 export const formTemplateCreatePayloadSchema = z
@@ -309,6 +375,9 @@ const requiredError = (issue: { input?: unknown }) =>
 export function buildAnswersSchema(fields: FormFieldDefinition[]) {
   const shape: Record<string, z.ZodTypeAny> = {}
   for (const f of fields) {
+    // F9: a terms block has no control and no answer. Without this the final
+    // `else` below would make it a required text answer the patient cannot fill.
+    if (f.type === 'terms') continue
     if (f.type === 'checkbox') {
       shape[f.id] = f.required
         ? z.boolean().refine((v) => v === true, 'Required')

@@ -3,8 +3,12 @@
  *
  *  - ONBOARDING: filled once per clinic, at registration or before the first
  *    consultation. It always carries the recording-consent question, which a
- *    clinic can't remove or reword (the consent it records must mean the same
- *    thing everywhere). The rest is the CTO-21 health history.
+ *    clinic can't remove. F9: the wording below is the DEFAULT, not the
+ *    required, wording: a clinic may reword the question and both answers, but
+ *    not what the answers mean (see consentFieldProblem). A long consent notice
+ *    belongs in a terms block above the question, not in the question's own
+ *    label, which shares the 200-character cap with every other field label.
+ *    The rest is the CTO-21 health history.
  *  - INTAKE: one per doctor, sent before every visit after the first. Each
  *    doctor starts from this short default and edits it.
  *

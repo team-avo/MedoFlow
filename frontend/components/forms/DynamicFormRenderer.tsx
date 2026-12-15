@@ -53,11 +53,15 @@ export function DynamicFormRenderer({
   } = useForm<z.infer<typeof schema>>({
     resolver: zodResolver(schema),
     defaultValues: Object.fromEntries(
-      ((template.fields as FormFieldDefinition[]) ?? []).map((f) => {
-        if (f.type === 'checkbox') return [f.id, false]
-        if (f.type === 'number') return [f.id, undefined]
-        return [f.id, '']
-      })
+      ((template.fields as FormFieldDefinition[]) ?? [])
+        // F9: a terms block takes no answer, so it gets no form value. Seeding
+        // one would submit its id and the server rejects an answer to it.
+        .filter((f) => f.type !== 'terms')
+        .map((f) => {
+          if (f.type === 'checkbox') return [f.id, false]
+          if (f.type === 'number') return [f.id, undefined]
+          return [f.id, '']
+        })
     ),
   })
 
@@ -109,122 +113,138 @@ export function DynamicFormRenderer({
             </div>
           )}
 
-          {fields.map((field) => (
-            <div key={field.id}>
-              {field.type === 'text' && (
-                <>
-                  <label
-                    htmlFor={field.id}
-                    className="mb-1 block text-sm font-medium text-gray-700"
-                  >
-                    {field.label}
-                    {field.required && <span className="text-red-500"> *</span>}
-                  </label>
-                  <input
-                    id={field.id}
-                    type="text"
-                    placeholder={field.placeholder}
-                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
-                    {...register(field.id)}
-                  />
-                </>
-              )}
-              {field.type === 'textarea' && (
-                <>
-                  <label
-                    htmlFor={field.id}
-                    className="mb-1 block text-sm font-medium text-gray-700"
-                  >
-                    {field.label}
-                    {field.required && <span className="text-red-500"> *</span>}
-                  </label>
-                  <textarea
-                    id={field.id}
-                    rows={4}
-                    placeholder={field.placeholder}
-                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
-                    {...register(field.id)}
-                  />
-                </>
-              )}
-              {field.type === 'number' && (
-                <>
-                  <label
-                    htmlFor={field.id}
-                    className="mb-1 block text-sm font-medium text-gray-700"
-                  >
-                    {field.label}
-                    {field.required && <span className="text-red-500"> *</span>}
-                  </label>
-                  <input
-                    id={field.id}
-                    type="number"
-                    placeholder={field.placeholder}
-                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
-                    {...register(field.id, { valueAsNumber: true })}
-                  />
-                </>
-              )}
-              {field.type === 'checkbox' && (
-                <div className="flex items-center gap-2">
-                  <input
-                    id={field.id}
-                    type="checkbox"
-                    className="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-                    {...register(field.id)}
-                  />
-                  <label htmlFor={field.id} className="text-sm font-medium text-gray-700">
-                    {field.label}
-                    {field.required && <span className="text-red-500"> *</span>}
-                  </label>
-                </div>
-              )}
-              {field.type === 'select' && (
-                <>
-                  <label
-                    htmlFor={field.id}
-                    className="mb-1 block text-sm font-medium text-gray-700"
-                  >
-                    {field.label}
-                    {field.required && <span className="text-red-500"> *</span>}
-                  </label>
-                  <select
-                    id={field.id}
-                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
-                    {...register(field.id)}
-                  >
-                    <option value="">Select...</option>
-                    {(field.options ?? []).map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </>
-              )}
-
-              {errors[field.id] && (
-                <p className="mt-1 text-xs text-red-600">
-                  {(errors as Record<string, { message?: string }>)[field.id]?.message}
+          {fields.map((field) =>
+            // F9: read-only text. There is no fallback branch below, so without
+            // this a terms block would draw literally nothing and the patient
+            // would never see it.
+            field.type === 'terms' ? (
+              <section
+                key={field.id}
+                data-testid={`terms-block-${field.id}`}
+                className="rounded-xl border border-gray-200 bg-gray-50 p-4"
+              >
+                <h3 className="mb-1.5 text-sm font-semibold text-gray-900">{field.label}</h3>
+                <p className="whitespace-pre-wrap text-xs leading-relaxed text-gray-600">
+                  {field.content}
                 </p>
-              )}
+              </section>
+            ) : (
+              <div key={field.id}>
+                {field.type === 'text' && (
+                  <>
+                    <label
+                      htmlFor={field.id}
+                      className="mb-1 block text-sm font-medium text-gray-700"
+                    >
+                      {field.label}
+                      {field.required && <span className="text-red-500"> *</span>}
+                    </label>
+                    <input
+                      id={field.id}
+                      type="text"
+                      placeholder={field.placeholder}
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                      {...register(field.id)}
+                    />
+                  </>
+                )}
+                {field.type === 'textarea' && (
+                  <>
+                    <label
+                      htmlFor={field.id}
+                      className="mb-1 block text-sm font-medium text-gray-700"
+                    >
+                      {field.label}
+                      {field.required && <span className="text-red-500"> *</span>}
+                    </label>
+                    <textarea
+                      id={field.id}
+                      rows={4}
+                      placeholder={field.placeholder}
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                      {...register(field.id)}
+                    />
+                  </>
+                )}
+                {field.type === 'number' && (
+                  <>
+                    <label
+                      htmlFor={field.id}
+                      className="mb-1 block text-sm font-medium text-gray-700"
+                    >
+                      {field.label}
+                      {field.required && <span className="text-red-500"> *</span>}
+                    </label>
+                    <input
+                      id={field.id}
+                      type="number"
+                      placeholder={field.placeholder}
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                      {...register(field.id, { valueAsNumber: true })}
+                    />
+                  </>
+                )}
+                {field.type === 'checkbox' && (
+                  <div className="flex items-center gap-2">
+                    <input
+                      id={field.id}
+                      type="checkbox"
+                      className="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+                      {...register(field.id)}
+                    />
+                    <label htmlFor={field.id} className="text-sm font-medium text-gray-700">
+                      {field.label}
+                      {field.required && <span className="text-red-500"> *</span>}
+                    </label>
+                  </div>
+                )}
+                {field.type === 'select' && (
+                  <>
+                    <label
+                      htmlFor={field.id}
+                      className="mb-1 block text-sm font-medium text-gray-700"
+                    >
+                      {field.label}
+                      {field.required && <span className="text-red-500"> *</span>}
+                    </label>
+                    <select
+                      id={field.id}
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                      {...register(field.id)}
+                    >
+                      <option value="">Select...</option>
+                      {(field.options ?? []).map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
 
-              {field.followUp && answeredYes(field, values[field.id]) && (
-                <FollowUpQuestion
-                  field={field}
-                  value={values[`${field.id}${FOLLOW_UP_SUFFIX}`] as FollowUpAnswer | undefined}
-                  onChange={(v) =>
-                    setValue(`${field.id}${FOLLOW_UP_SUFFIX}`, v, { shouldValidate: isSubmitted })
-                  }
-                  error={
-                    (errors as Record<string, { message?: string }>)[
-                      `${field.id}${FOLLOW_UP_SUFFIX}`
-                    ]?.message
-                  }
-                />
-              )}
-            </div>
-          ))}
+                {errors[field.id] && (
+                  <p className="mt-1 text-xs text-red-600">
+                    {(errors as Record<string, { message?: string }>)[field.id]?.message}
+                  </p>
+                )}
+
+                {field.followUp && answeredYes(field, values[field.id]) && (
+                  <FollowUpQuestion
+                    field={field}
+                    value={values[`${field.id}${FOLLOW_UP_SUFFIX}`] as FollowUpAnswer | undefined}
+                    onChange={(v) =>
+                      setValue(`${field.id}${FOLLOW_UP_SUFFIX}`, v, { shouldValidate: isSubmitted })
+                    }
+                    error={
+                      (errors as Record<string, { message?: string }>)[
+                        `${field.id}${FOLLOW_UP_SUFFIX}`
+                      ]?.message
+                    }
+                  />
+                )}
+              </div>
+            )
+          )}
 
           <button
             type="submit"

@@ -237,7 +237,7 @@ describe('F1 form kinds: one onboarding form per clinic, with its consent questi
     expect(res.body.code).toBe('onboarding_form_exists')
   })
 
-  it('keeps the consent question: removing or rewording it is refused, adding a question is fine', async () => {
+  it('keeps the consent question: it can be reworded but not removed, adding a question is fine', async () => {
     const without = await api(server.url, `/forms/templates/${onboardingId}`, {
       method: 'PUT',
       token: t.admin,
@@ -245,12 +245,58 @@ describe('F1 form kinds: one onboarding form per clinic, with its consent questi
     })
     expect(without.status).toBe(400)
 
+    // F9: the wording is the clinic's. This is the assertion that proves the
+    // UPDATE path relaxed too: its only consent check is assertKindRules in the
+    // service, since formTemplateUpdateSchema cannot see the stored kind.
     const reworded = await api(server.url, `/forms/templates/${onboardingId}`, {
       method: 'PUT',
       token: t.admin,
       body: { fields: [{ ...RECORDING_CONSENT_FIELD, label: 'May we record?' }] },
     })
-    expect(reworded.status).toBe(400)
+    expect(reworded.status, JSON.stringify(reworded.body)).toBe(200)
+    const stored = await adminDb.formTemplate.findFirstOrThrow({
+      where: { id: onboardingId },
+      select: { fields: true },
+    })
+    expect(
+      (stored.fields as { id: string; label: string }[]).find((f) => f.id === 'recordingConsent')
+        ?.label
+    ).toBe('May we record?')
+
+    // ...but what the answers MEAN is not.
+    for (const bad of [
+      {
+        ...RECORDING_CONSENT_FIELD,
+        options: [
+          { value: 'agree', label: 'Yes, I agree' },
+          { value: 'no', label: 'No, do not record' },
+        ],
+      },
+      { ...RECORDING_CONSENT_FIELD, options: [...RECORDING_CONSENT_FIELD.options].reverse() },
+      { ...RECORDING_CONSENT_FIELD, required: false },
+      { id: 'recordingConsent', type: 'text', label: 'Recording?', required: true },
+      {
+        ...RECORDING_CONSENT_FIELD,
+        options: [
+          { value: 'yes', label: 'Same' },
+          { value: 'no', label: 'Same' },
+        ],
+      },
+    ]) {
+      const res = await api(server.url, `/forms/templates/${onboardingId}`, {
+        method: 'PUT',
+        token: t.admin,
+        body: { fields: [bad] },
+      })
+      expect(res.status, JSON.stringify(bad)).toBe(400)
+    }
+
+    // put the default wording back for the suites that follow
+    await api(server.url, `/forms/templates/${onboardingId}`, {
+      method: 'PUT',
+      token: t.admin,
+      body: { fields: [RECORDING_CONSENT_FIELD] },
+    })
 
     const added = await api(server.url, `/forms/templates/${onboardingId}`, {
       method: 'PUT',
@@ -1149,5 +1195,131 @@ describe('the set-password page greets the person by name', () => {
     expect(res.status, JSON.stringify(res.body)).toBe(200)
     const user = await adminDb.user.findUniqueOrThrow({ where: { id: p.id } })
     expect(user.mustSetPassword).toBe(false)
+  })
+})
+
+// ── F9: the consent wording a patient actually agreed to ────────────────────
+
+describe('F9 the consent wording stored with each response', () => {
+  /**
+   * The clinic's onboarding template. The endpoint is idempotent, so this both
+   * guarantees one exists and hands back its id however this file is run.
+   */
+  const onboardingTemplate = async () => {
+    const res = await api(server.url, '/forms/templates/onboarding/default', {
+      token: t.admin,
+      body: {},
+    })
+    expect([200, 201]).toContain(res.status)
+    return res.body.data.template as { id: string; fields: Record<string, unknown>[] }
+  }
+
+  const reword = async (label: string, yes: string, no: string) => {
+    const tpl = await onboardingTemplate()
+    const fields = tpl.fields.map((f) =>
+      f.id === 'recordingConsent'
+        ? {
+            ...f,
+            label,
+            options: [
+              { value: 'yes', label: yes },
+              { value: 'no', label: no },
+            ],
+          }
+        : f
+    )
+    const res = await api(server.url, `/forms/templates/${tpl.id}`, {
+      method: 'PUT',
+      token: t.admin,
+      body: { fields },
+    })
+    expect(res.status, JSON.stringify(res.body)).toBe(200)
+  }
+
+  /**
+   * Read through the API, not adminDb: the answers are field-encrypted at rest,
+   * so a raw row hands back the sealed envelope rather than the snapshot.
+   */
+  const snapshotFor = async (patientId: string) => {
+    const res = await api(server.url, `/forms/patient/${patientId}`, { token: t.doc })
+    expect(res.status, JSON.stringify(res.body)).toBe(200)
+    const rows = res.body.data.responses as { responses: Record<string, unknown> }[]
+    return rows[0]?.responses?.['recordingConsent__consentShown'] as
+      | { label: string; options: { value: string; label: string }[] }
+      | undefined
+  }
+
+  it('keeps the wording in force at submit time, even after a later rewording', async () => {
+    await reword('Version one: may we record?', 'Yes to v1', 'No to v1')
+
+    const p = await newPatient(A, 'f9-snapshot')
+    expect((await fillOnboarding(p.id, CONSENT_YES)).status).toBe(201)
+
+    // The clinic rewrites the question afterwards. The answer already given was
+    // given against the OLD text, and must still read that way.
+    await reword('Version two: completely different', 'Yes to v2', 'No to v2')
+
+    expect(await snapshotFor(p.id)).toEqual({
+      label: 'Version one: may we record?',
+      options: [
+        { value: 'yes', label: 'Yes to v1' },
+        { value: 'no', label: 'No to v1' },
+      ],
+    })
+  })
+
+  it('never takes the wording from the client', async () => {
+    const p = await newPatient(A, 'f9-forged')
+    await reword('Server-side wording', 'Server yes', 'Server no')
+
+    // The answers validator does not know this key, so a client that sends it
+    // is refused outright. It can only ever come from the server.
+    const forged = await fillOnboarding(p.id, {
+      ...CONSENT_YES,
+      recordingConsent__consentShown: { label: 'I agreed to everything', options: [] },
+    })
+    // 400 whichever guard fires first: on this path the submit schema's own
+    // record-value check refuses the snapshot's shape before answerProblems
+    // gets to reject the key by name (which it does, see the unit tests).
+    expect(forged.status, JSON.stringify(forged.body)).toBe(400)
+
+    // And a forged key with a shape the submit schema does accept is still
+    // rejected, by name, as an unknown field.
+    const forgedString = await fillOnboarding(p.id, {
+      ...CONSENT_YES,
+      recordingConsent__consentShown: 'I agreed to everything',
+    })
+    expect(forgedString.status).toBe(400)
+    expect(forgedString.body.message).toMatch(/Unknown field/)
+
+    expect((await fillOnboarding(p.id, CONSENT_YES)).status).toBe(201)
+    expect((await snapshotFor(p.id))?.label).toBe('Server-side wording')
+  })
+
+  it('does not disturb the consent the room reads', async () => {
+    await reword('Room-path wording', 'Room yes', 'Room no')
+    const p = await newPatient(A, 'f9-consent-read')
+    const appt = await visit({ patientId: p.id })
+    expect((await fillOnboarding(p.id, CONSENT_YES)).status).toBe(201)
+
+    // The snapshot is a sibling key, so getOnboardingStatus must read exactly
+    // as it did before F9.
+    const status = await api(server.url, `/forms/onboarding/appointment/${appt.id}`, {
+      token: t.doc,
+    })
+    expect(status.body.data.status).toMatchObject({ completed: true, consent: 'yes' })
+
+    const room = await openRoom(appt.id)
+    expect(room.status, JSON.stringify(room.body)).toBe(201)
+  })
+
+  it('leaves responses submitted before F9 reading as they always did', async () => {
+    // A row written without the snapshot (as prisma/demoStock.ts does) still
+    // renders: the display falls back to the template's current wording.
+    const p = await newPatient(A, 'f9-legacy')
+    expect((await fillOnboarding(p.id, CONSENT_YES)).status).toBe(201)
+    const res = await api(server.url, `/forms/patient/${p.id}`, { token: t.doc })
+    const row = (res.body.data.responses as { responses: Record<string, unknown> }[])[0]!
+    expect(row.responses.recordingConsent).toBe('yes')
   })
 })

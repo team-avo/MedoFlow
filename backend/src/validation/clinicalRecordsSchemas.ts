@@ -30,6 +30,8 @@ export const LIMITS = {
   fieldLabelMax: 200,
   optionsMax: 100,
   answerMax: 5000,
+  /** F9: the body of a terms block, which a patient reads rather than answers. */
+  fieldContentMax: 5000,
 } as const
 
 const id = z.string().trim().min(1).max(LIMITS.idMax)
@@ -101,7 +103,19 @@ export const prescriptionCreateSchema = z
 
 // ── Intake form templates ──────────────────────────────────────────────────
 
-export const FORM_FIELD_TYPES = ['text', 'textarea', 'number', 'checkbox', 'select'] as const
+export const FORM_FIELD_TYPES = [
+  'text',
+  'textarea',
+  'number',
+  'checkbox',
+  'select',
+  /**
+   * F9 (H2): a block of text the patient reads and does not answer. Its `label`
+   * is a short heading; the body lives in `content`, which only this type has.
+   * No answer is ever stored for it, and answering one is rejected.
+   */
+  'terms',
+] as const
 
 /**
  * A conditional follow-up (CTO-21): when a yes/no question is answered Yes
@@ -158,6 +172,8 @@ const formField = z
       .max(LIMITS.optionsMax)
       .optional(),
     followUp: followUpSchema.optional(),
+    /** F9: the body of a terms block. Only a terms block has one. */
+    content: z.string().trim().min(1).max(LIMITS.fieldContentMax).optional(),
   })
   .refine((f) => f.type !== 'select' || (f.options?.length ?? 0) > 0, {
     message: 'A select field needs at least one option',
@@ -167,12 +183,31 @@ const formField = z
     message: 'A follow-up needs a checkbox or a select with a "yes" option',
     path: ['followUp'],
   })
+  .refine((f) => f.type !== 'terms' || (f.content?.trim().length ?? 0) > 0, {
+    message: 'A terms block needs its text',
+    path: ['content'],
+  })
+  .refine((f) => f.type === 'terms' || f.content === undefined, {
+    message: 'Only a terms block has text',
+    path: ['content'],
+  })
+  .refine(
+    (f) =>
+      f.type !== 'terms' ||
+      (!f.required && f.placeholder === undefined && !f.options && !f.followUp),
+    {
+      message: 'A terms block is read-only: it takes no answer',
+      path: ['type'],
+    }
+  )
 
 const formFields = z
   .array(formField)
   .min(1, 'A form needs at least one field')
   .max(LIMITS.templateFieldsMax)
   .refine((fs) => new Set(fs.map((f) => f.id)).size === fs.length, 'Field ids must be unique')
+  // F9: terms blocks take no answer, so a form made only of them asks nothing.
+  .refine((fs) => fs.some((f) => f.type !== 'terms'), 'A form needs at least one question')
 
 const scope = z.enum(['CLINIC', 'DISCIPLINE', 'SERVICE'])
 
@@ -203,31 +238,116 @@ export const leadMinutesSchema = z
   .min(INTAKE_LEAD_MINUTES_MIN, `Send it at least ${INTAKE_LEAD_MINUTES_MIN} minutes before`)
   .max(INTAKE_LEAD_MINUTES_MAX, `Send it at most ${INTAKE_LEAD_MINUTES_MAX} minutes before`)
 
+/**
+ * F9: the part of the recording-consent question a clinic may NOT change.
+ *
+ * The wording is the clinic's, so `label`, the option `label`s and
+ * `placeholder` are all out of the key. Everything that carries meaning stays
+ * in, and each for a concrete reason:
+ *
+ *   id            formService.getOnboardingStatus reads the answer by this id
+ *   type select   the consent read only ever matches a select's 'yes'/'no'
+ *   required      an unanswered consent lands as null, and getConsentState
+ *                 then falls through to BOOKING / PROVIDER_ATTESTED_VERBAL, so
+ *                 "no answer" would silently become "may record"
+ *   option values, their order and their count: 'yes' and 'no' ARE the signal
+ *   followUp      must stay absent; a follow-up here would store a key under
+ *                 recordingConsent__followUp that nothing downstream reads
+ */
 const consentKey = (f: {
   id?: unknown
   type?: unknown
-  label?: unknown
   required?: unknown
   options?: unknown
-  placeholder?: unknown
   followUp?: unknown
 }) =>
-  JSON.stringify([f.id, f.type, f.label, f.required === true, f.options, f.placeholder, f.followUp])
+  JSON.stringify([
+    f.id,
+    f.type,
+    f.required === true,
+    Array.isArray(f.options)
+      ? (f.options as { value?: unknown }[]).map((o) => o?.value)
+      : f.options,
+    f.followUp,
+  ])
 
 const CONSENT_KEY = consentKey(RECORDING_CONSENT_FIELD as unknown as Record<string, unknown>)
 
+/** A value only when it really is a string: anything else is not wording. */
+const asText = (v: unknown): string => (typeof v === 'string' ? v : '')
+
+const consentOptionLabels = (f: Record<string, unknown>): string[] =>
+  Array.isArray(f.options)
+    ? (f.options as { label?: unknown }[]).map((o) => asText(o?.label).trim())
+    : []
+
 /**
- * F1: an onboarding form must carry the recording-consent question, exactly as
- * defined. Returns the problem, or null. A clinic can add questions around it
- * but can't remove or reword it: the consent it records has to mean the same
- * thing in every clinic.
+ * F1 / F9: an onboarding form must carry the recording-consent question. Its
+ * wording is the clinic's to write; what the answer MEANS is not. Returns the
+ * problem, or null.
  */
 export function consentFieldProblem(fields: unknown): string | null {
   const list = Array.isArray(fields) ? (fields as Record<string, unknown>[]) : []
   const field = list.find((f) => f && f.id === RECORDING_CONSENT_FIELD_ID)
   if (!field) return 'The onboarding form must keep the recording-consent question'
-  if (consentKey(field) !== CONSENT_KEY) return "The recording-consent question can't be changed"
+  if (consentKey(field) !== CONSENT_KEY)
+    return "The recording-consent question can be reworded, but its Yes/No answers can't be changed"
+  const labels = consentOptionLabels(field)
+  if (labels.some((l) => l.length === 0)) return 'Both recording-consent answers need wording'
+  if (new Set(labels).size !== labels.length) return 'The Yes and No answers must read differently'
   return null
+}
+
+/**
+ * F9: the suffix under which a response keeps the consent wording the patient
+ * actually saw. A sibling of the answer itself, inside the same field-encrypted
+ * document, so no migration and no new encrypted column.
+ */
+export const CONSENT_SNAPSHOT_SUFFIX = '__consentShown'
+
+export interface ConsentSnapshot {
+  label: string
+  options: { value: string; label: string }[]
+}
+
+/**
+ * F9: pin the consent wording this patient agreed to.
+ *
+ * Called from formService.submitResponse, with the template the server itself
+ * loaded, AFTER answerProblems has run. It overwrites any snapshot in the
+ * payload, and must: the submit schemas validate `responses` as an open record,
+ * so a client can put this key in the body, and the answers validator rejects
+ * it (see answerProblems) precisely so it can only ever come from here.
+ *
+ * The option labels are captured as well as the question. They have to be: a
+ * clinic may word the two answers, so it could label the 'yes' option as a
+ * refusal and the stored 'yes' would mean the opposite of what the patient
+ * clicked. Nothing downstream can detect that, and this snapshot is the only
+ * thing that makes it provable afterwards.
+ */
+export function stampConsentWording(
+  kind: unknown,
+  fields: unknown,
+  responses: Record<string, unknown>
+): Record<string, unknown> {
+  if (kind !== 'ONBOARDING') return responses
+  const list = Array.isArray(fields) ? (fields as Record<string, unknown>[]) : []
+  const field = list.find((f) => f && f.id === RECORDING_CONSENT_FIELD_ID)
+  if (!field) return responses
+  if (responses[RECORDING_CONSENT_FIELD_ID] === undefined) return responses
+  const snapshot: ConsentSnapshot = {
+    label: asText(field.label),
+    options: Array.isArray(field.options)
+      ? (field.options as { value?: unknown; label?: unknown }[]).map((o) => ({
+          value: asText(o?.value),
+          label: asText(o?.label),
+        }))
+      : [],
+  }
+  return {
+    ...responses,
+    [`${RECORDING_CONSENT_FIELD_ID}${CONSENT_SNAPSHOT_SUFFIX}`]: snapshot,
+  }
 }
 
 export const formTemplateCreateSchema = z
@@ -345,12 +465,21 @@ export type FormAnswers = Record<string, string | number | boolean | null | Foll
  */
 export function answerProblems(fields: FormFieldDefinition[], answers: FormAnswers): string[] {
   const problems: string[] = []
-  const known = new Set(fields.map((f) => f.id))
+  // F9: a terms block's id is deliberately NOT known, so answering one is
+  // rejected. Nor is the consent-wording snapshot key: a client must never be
+  // able to supply it. The server stamps that key AFTER validation, in
+  // formService.submitResponse, so a stored response legitimately carries a key
+  // this function would reject. That is safe only because nothing ever
+  // re-validates a stored FormResponse; a future job that did would fail every
+  // onboarding response ever submitted.
+  const known = new Set(fields.filter((f) => f.type !== 'terms').map((f) => f.id))
   for (const f of fields) if (f.followUp) known.add(`${f.id}${FOLLOW_UP_SUFFIX}`)
   for (const key of Object.keys(answers)) {
     if (!known.has(key)) problems.push(`Unknown field "${key}"`)
   }
   for (const f of fields) {
+    // Nothing is ever asked of a terms block, so nothing can be wrong with it.
+    if (f.type === 'terms') continue
     if (f.followUp) problems.push(...followUpProblems(f, answers))
     const v = answers[f.id]
     const empty = v === undefined || v === null || v === ''
