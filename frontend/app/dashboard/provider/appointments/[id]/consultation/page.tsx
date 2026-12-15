@@ -5,7 +5,13 @@ import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import * as consultationApi from '@/lib/consultationApi'
 import * as aiScribeApi from '@/lib/aiScribeApi'
-import { contactLabel, createVisitRecord, getVisitByAppointment } from '@/lib/patientApi'
+import {
+  contactLabel,
+  createVisitRecord,
+  getPatientEntitlements,
+  getVisitByAppointment,
+} from '@/lib/patientApi'
+import { EntitlementsBadge } from '@/components/patient/EntitlementsBadge'
 import { apiErrorOf, type ApiErrorInfo } from '@/lib/apiError'
 import { startConsultationRecordingFlow } from '@/lib/consultationRecordingFlow'
 import { useAudioRecorder } from '@/hooks/useAudioRecorder'
@@ -167,6 +173,13 @@ export default function ConsultationRoomPage() {
   const { data: patientForms = [], isLoading: patientFormsLoading } = useQuery({
     queryKey: ['forms', 'patient', session?.patientId, session?.clinicId],
     queryFn: () => getPatientForms(session!.patientId, session?.clinicId),
+    enabled: !!session?.patientId,
+  })
+
+  // F6 (H11): entitlements feed the badge beside the patient's name.
+  const { data: entitlements } = useQuery({
+    queryKey: ['patient-entitlements', session?.patientId],
+    queryFn: () => getPatientEntitlements(session!.patientId),
     enabled: !!session?.patientId,
   })
 
@@ -610,12 +623,16 @@ export default function ConsultationRoomPage() {
                 {overallStatusLabel}
               </div>
               <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Consultation Room</h1>
-              <p className="max-w-xl text-sm leading-relaxed text-white/70 sm:text-base">
-                {session.patient?.name ?? 'Patient'}
-                {session.appointment?.startTime
-                  ? ` · ${formatDateTime(session.appointment.startTime)}`
-                  : ''}
-              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="max-w-xl text-sm leading-relaxed text-white/70 sm:text-base">
+                  {session.patient?.name ?? 'Patient'}
+                  {session.appointment?.startTime
+                    ? ` · ${formatDateTime(session.appointment.startTime)}`
+                    : ''}
+                </p>
+                {/* F6 (H11): the same entitlements badge the appointment page shows. */}
+                <EntitlementsBadge entitlements={entitlements} onDark />
+              </div>
             </div>
 
             {/* Status strip */}
@@ -985,6 +1002,12 @@ export default function ConsultationRoomPage() {
               stats={live.stats}
             />
           )}
+          {/* F1: the patient's onboarding answers and this visit's intake form */}
+          <IntakeFormsSection
+            responses={patientForms}
+            appointmentId={appointmentId}
+            isLoading={patientFormsLoading}
+          />
           {/* Patient context */}
           <AppCard className="overflow-hidden border border-[#E5E7EB] shadow-none">
             <AppCardHeader className="border-b border-[#E5E7EB] bg-gradient-to-r from-white to-[#F8FAFC] py-4">
@@ -1061,13 +1084,6 @@ export default function ConsultationRoomPage() {
               </div>
             </AppCardContent>
           </AppCard>
-          {/* F1: the patient's onboarding answers and this visit's intake form */}
-          <IntakeFormsSection
-            responses={patientForms}
-            appointmentId={appointmentId}
-            isLoading={patientFormsLoading}
-          />
-
           {/* Patient join link */}
           {session.joinToken && (
             <AppCard className="relative overflow-hidden border-none bg-gradient-to-br from-[#1E3A5F] via-[#23436B] to-[#0F766E] text-white shadow-card">
