@@ -12,6 +12,7 @@ import {
   buildCandidateSlots,
   DEFAULT_SLOT_STEP_MINUTES,
   getDateWindow,
+  dropPastSlots,
   MIN_APPOINTMENT_DURATION_MINUTES,
 } from '../../services/schedulingCore'
 
@@ -180,7 +181,7 @@ export const legacyGetAvailableSlots = async (
     blockedRanges.push({ start: unavStart, end: unavEnd })
   }
 
-  return buildCandidateSlots({
+  const candidates = buildCandidateSlots({
     date,
     timezone,
     locationId,
@@ -194,6 +195,13 @@ export const legacyGetAvailableSlots = async (
     blocked: blockedRanges,
     stepMinutes: DEFAULT_SLOT_STEP_MINUTES,
   })
+
+  // Mirrors the past-slot filter `computeProviderDaySlots` applies (P0c), so
+  // this stays a faithful reference and the equivalence diff keeps measuring
+  // the set-based rewrite rather than the filter. The suite's windows start
+  // tomorrow, so today it would agree either way -- it would stop agreeing the
+  // day someone widens a window to include today.
+  return dropPastSlots(candidates, new Date())
 }
 
 export const legacyGetAvailableDatesInRange = async (params: {
