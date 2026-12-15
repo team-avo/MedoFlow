@@ -261,6 +261,13 @@ export function ScheduleGrid({
               // is this" is the question a week of blocks has to answer, and the
               // service is still one hover or one click away.
               const compact = durationMinutes <= 30
+              // Two visits at one time halve the column, and the clock badge
+              // was taking the half of THAT which the name needed: "Petunia"
+              // came out as "P..". The badge goes instead. Nothing is lost
+              // that the grid does not already say -- the row IS the time --
+              // and the exact minute is still on the block's own tooltip, in
+              // its aria-label, and in the sheet a click away.
+              const narrow = lanes > 1
 
               return (
                 <div
@@ -300,12 +307,22 @@ export function ScheduleGrid({
                 >
                   <div className="flex h-full flex-col">
                     <div className="flex items-center justify-between gap-1">
-                      <p className="truncate text-xs font-black uppercase tracking-tight text-slate-900">
+                      <p
+                        className={cn(
+                          'truncate font-black uppercase tracking-tight text-slate-900',
+                          // A split lane is about 70px wide on a laptop, where
+                          // 12px bold uppercase fits four characters. Ten beats
+                          // four for telling two patients apart at a glance.
+                          narrow ? 'text-[10px]' : 'text-xs'
+                        )}
+                      >
                         {item.patient.name}
                       </p>
-                      <span className="rounded-md border border-slate-100 bg-white px-1 py-0.5 text-[9px] font-bold text-slate-400">
-                        {formatClockShort(item.startTime)}
-                      </span>
+                      {!narrow && (
+                        <span className="shrink-0 rounded-md border border-slate-100 bg-white px-1 py-0.5 text-[9px] font-bold text-slate-400">
+                          {formatClockShort(item.startTime)}
+                        </span>
+                      )}
                     </div>
                     {!compact && (
                       <p className="mt-0.5 truncate text-[10px] font-bold text-slate-500">

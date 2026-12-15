@@ -53,17 +53,25 @@ export function openAtMinutes(columns: ScheduleColumn[], now: Date = new Date())
  */
 export function ScheduleScroller({ columns, className, height, children }: ScheduleScrollerProps) {
   const ref = React.useRef<HTMLDivElement>(null)
-  // Only the day being looked at should move the scroll. Re-running this on
-  // every data change would yank the pane back under a user who had scrolled
-  // somewhere else, for instance when a poll returns.
+  const positionedFor = React.useRef<string | null>(null)
+
+  // Position twice at most per day on screen: once on arrival, and once when
+  // the visits turn up, since they are fetched and land a tick after mount --
+  // key this on the day alone and the only run happens while the columns are
+  // still empty, so "open on the first visit" never fires. Refetches of a day
+  // that already had visits leave the token alone, so a poll cannot yank the
+  // pane back from wherever the user has scrolled to.
   const anchor = columns.map((c) => c.key).join(',')
+  const hasAppointments = columns.some((c) => c.appointments.length > 0)
+  const token = `${anchor}|${hasAppointments}`
 
   React.useEffect(() => {
     const el = ref.current
-    if (!el) return
+    if (!el || positionedFor.current === token) return
+    positionedFor.current = token
     el.scrollTop = GRID_HEADER_PX + openAtMinutes(columns) * PX_PER_MINUTE
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anchor])
+  }, [token])
 
   return (
     <div
