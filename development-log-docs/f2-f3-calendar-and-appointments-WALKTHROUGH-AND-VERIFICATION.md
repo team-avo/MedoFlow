@@ -1064,3 +1064,105 @@ opens 00:00-23:59 on all seven weekdays.
 the display zone stubbed, so it holds whatever zone the runner is in, and
 states the defect as the two dates that disagreed: 19:00Z on the 14th is still
 the 14th in New York and already the 15th in Kolkata.
+
+## 13. The calendar redesign and the one-field patient picker
+
+Branch `ui-calendar-and-patient-picker`, off `development`. Both items came
+from looking at the running app, not from a failing test.
+
+### 13.1 The grid now covers the whole day
+
+It ran `06:00` to `21:00` and lost both ends:
+
+| Visit | What happened                                           | Why                                                                           |
+| ----- | ------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| 05:00 | drawn at 6 AM, indistinguishable from a real 6 AM visit | `Math.max(0, ...)` clamped the offset to the top row                          |
+| 22:00 | not drawn at all                                        | positioned past the last row, then clipped by the overlay's `overflow-hidden` |
+
+Both were **fetched**: `getDayRange`/`getWeekRange` have always returned true
+midnights, so the grid was hiding data the page already had. The range is now
+`00:00`-`24:00`, which leaves those two cases nowhere to happen rather than
+patching them.
+
+Rows are hourly rather than half-hourly, which is where the height for the
+extra nine hours comes from, and positions moved from fractional 30-minute
+slots to **minutes**, so the day's span and the row height stopped being
+welded together.
+
+**`ROW_HEIGHT_PX = 96` is not a free choice.** It is the number that leaves a
+30-minute block with the same **32px** of text it had before (`96/2`, less a
+4px gap, less `p-1.5`). That 32px is what keeps the clinician's name on a short
+block, and losing it is exactly the defect that raised the old per-half-hour
+constant from 48 to 56 in section 12. Shrinking the rows to fit more hours
+would have re-opened it.
+
+The grid had no height cap, so the **page** grew to 1740px and the last visit
+of the day sat against the bottom of the card. `ScheduleScroller` bounds it and
+opens it on the earlier of the working day and the first visit on screen,
+because a 24-hour grid left alone opens on an empty midnight. `DayPeekCard`
+needed that more than the calendar page did: its 320px window would otherwise
+have shown five hours of empty rows above the first visit.
+
+**"For all the roles" needed no per-role work.** `/dashboard/calendar` is one
+route for PROVIDER, SUPER_ADMIN, FRONT_DESK and STAFF, and with `DayPeekCard`
+that is the complete set of two render sites. PATIENT has no grid at all, and
+the dashboard cards are lists.
+
+Also in the redesign: a day column is 150px rather than 120, because two visits
+at one time split it and at 120 each lane truncated "Petunia" to "PETU"; a
+dashed half-hour line inside each row; the working day shaded; and a
+current-time line.
+
+> The shading is **presentation only**. There is no clinic opening-hours source
+> on the frontend at all: real working hours are per provider per weekday, live
+> in `ProviderAvailability`, and are what the booking path enforces when it
+> answers `outside_provider_hours`. Booking outside the shaded band is legal
+> and must keep drawing normally. The two constants exist to point the eye at
+> the middle of the day.
+
+The current-time line reads the clinic's zone, not the browser's. Reading the
+browser's would have been the same mistake this grid has now been rebuilt twice
+to avoid.
+
+### 13.2 One field to pick a patient
+
+The New Appointment dialog had a search box beside a dropdown, so typing
+filtered a list nobody could see: the results lived inside a closed `<select>`.
+The match count and the auto-select on a sole match, both added in section 12,
+were compensating for that invisibility; with the list on screen they would now
+narrate something already visible, so both are gone.
+
+`AppCombobox` is hand-rolled on an `<input>` plus a `role="listbox"`. The repo
+had no combobox primitive and `cmdk`, `downshift` and
+`@radix-ui/react-popover` are all absent, so the alternative was a new
+dependency for one control. It is used in all three places that pick a patient:
+the New Appointment dialog, the Recurring Series dialog (which had a dropdown
+with **no search at all**) and the front-desk till (whose placeholder read
+"Search or select patient..." and offered only the second half).
+
+Two details worth knowing before editing it: options commit on `mouseDown`,
+because the input's blur would otherwise close the list before a click landed;
+and `Escape` stops propagating, or it closes the surrounding dialog and the
+user loses the whole form to a keystroke meant for the list. The closed list is
+hidden with the HTML **attribute**, not a `hidden` class, which is only a class
+until a stylesheet says otherwise: with Tailwind alone the options stayed in
+the accessibility tree while the list looked shut.
+
+`e2e/helpers.ts` gained `pickFromCombobox`, because `selectOption()` only
+drives a native `<select>`. It types before clicking, so the specs exercise the
+filtering rather than just the picking.
+
+### 13.3 Verification
+
+CI **no longer runs the browser e2e suite** (disabled on `development` in
+`300837d` to cut the gate from about twelve minutes), so for a change of this
+shape the suite has to be run locally. Figures are in the pull request.
+
+`tests/unit/calendarPosition.test.ts` is new: `getAppointmentPosition` had no
+unit test, and its contract was enforced only indirectly through the `calc(...)`
+strings in the component test, which pin the horizontal lanes and say nothing
+about the vertical. That gap is how a grid could clamp a 5 AM visit and clip a
+10 PM one for months with every test green. The component test now pins both
+offsets exactly, rather than merely asserting the blocks are drawn: the old
+geometry gave a clamped 5:30 visit a 4px offset, so "not at the top" would have
+passed while the visit was drawn half an hour late.
