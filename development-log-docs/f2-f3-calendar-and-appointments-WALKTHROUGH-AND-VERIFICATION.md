@@ -1285,11 +1285,31 @@ mock deliberately does **not** mirror the filter, and says so: `booking.spec.ts`
 asks for `today()` against fixed 09:00 labels, so a faithful mock would make
 those specs pass or fail by the hour of the run.
 
-### 14.6 Found here, not fixed here
+### 14.6 The unauthenticated provider-availability route, removed
 
-`GET /providers/:id/availability` is dead code (nothing in the repo calls it)
-and is mounted **before** `router.use(protect)`, under `withTenantBypass`, with
-no `assertClinicLive`. An unauthenticated caller holding a provider id can read
-the open schedule of a clinic that has not gone live, which is what the gate on
-`/public/availability` exists to prevent. A separate security finding; it wants
-its own pull request rather than riding along in a UI change.
+`GET /providers/:id/availability` was dead code **and** a hole. It was mounted
+at `routes/providers.ts:21`, **before** `router.use(protect)`, ran under
+`withTenantBypass('public:provider_availability')`, and never called
+`assertClinicLive`. So an anonymous caller holding a provider id could read
+that provider's open schedule, with no account and no go-live gate, which is
+the gate `/public/availability` exists to apply.
+
+Nothing called it: the patient flows use `GET /public/availability`, staff use
+`GET /appointments/availability`, and `availabilityApi.ts` only ever POSTs or
+PUTs to `/providers/:id/availability` to manage hours. It was not a considered
+public API either; it arrived inside the large multi-phase commit `e1a296c`.
+
+So the route and its `getProviderAvailability` handler are **deleted** rather
+than moved behind `protect`, which would have left a second, subtly different
+slot path alive for no caller. `prisma` and `withTenantBypass` are no longer
+imported by that controller at all, and `routes/providers.ts` now says in a
+comment that everything in it is authenticated.
+
+It is pinned by the `publicSurface()` table in `clinicOnboarding.int.test.ts`,
+the function a future change extends when adding a public surface. The route
+answers **401**, not 404: it is no longer a public surface, so approving the
+clinic does not open it either, which is asserted separately.
+
+Checked by restoring the route and re-running: the live-clinic case returned
+**200 to an anonymous caller** with a real provider's slots. That is the leak,
+and it is what the new assertion catches.

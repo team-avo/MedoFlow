@@ -207,11 +207,31 @@ async function publicSurface(c: SignedUp) {
     server.url,
     `/public/availability/summary?clinicId=${c.clinicId}&serviceId=svc_x&startDate=2030-01-01&endDate=2030-01-07`
   )
+  // GET /providers/:id/availability used to serve open slots to anyone:
+  // mounted before `protect`, reading across tenants under `withTenantBypass`,
+  // and never calling `assertClinicLive`. It was a way round every other row
+  // of this table, so it is checked alongside them.
+  //
+  // The clinic's own provider is used where there is one, so that a leak would
+  // be a real schedule rather than a 404 for an invented id. Straight after
+  // signup there is none yet (the owner becomes a provider when onboarding
+  // completes, CTO-14), so the sharp case is the live one further down, where
+  // this returned 200 to an anonymous caller before the route was removed.
+  const provider = await adminDb.provider.findFirst({
+    where: { clinicId: c.clinicId },
+    select: { id: true },
+  })
+  const providerSlots = await api(
+    server.url,
+    `/providers/${provider?.id ?? 'prov_x'}/availability` +
+      '?date=2030-01-01&serviceId=svc_x&serviceDuration=30'
+  )
   return {
     clinic: clinic.status,
     host: host.body?.data?.kind,
     hold: hold.status,
     dates: dates.status,
+    providerSlots: providerSlots.status,
   }
 }
 
@@ -225,7 +245,15 @@ describe('signup starts in review and nothing public is reachable', () => {
     expect(me.body.data.user.clinic.tenant.verificationStatus).toBe('PENDING_REVIEW')
     expect(me.body.data.user.clinic.clinicProfile).toBeNull()
 
-    expect(await publicSurface(c)).toEqual({ clinic: 404, host: 'unknown', hold: 404, dates: 404 })
+    expect(await publicSurface(c)).toEqual({
+      clinic: 404,
+      host: 'unknown',
+      hold: 404,
+      dates: 404,
+      // 401, not 404: there is no public provider-slots route at all now, so
+      // it is refused before anything looks at the clinic.
+      providerSlots: 401,
+    })
     const lead = await api(server.url, '/public/sites/leads', {
       body: { clinic: c.sub, name: 'Synthetic Visitor', email: 'v@example.test', message: 'Hi' },
     })
@@ -530,6 +558,10 @@ describe('platform review', () => {
     expect(live.host).toBe('site')
     expect(live.hold).not.toBe(404) // gate passed; the bogus provider/service is a 4xx from booking
     expect(live.dates).not.toBe(404)
+    // Going live opens the gated public surfaces. It does not open this one,
+    // because it is no longer a public surface: approving a clinic must not
+    // hand anonymous callers a provider's schedule.
+    expect(live.providerSlots).toBe(401)
 
     // Idempotent.
     expect((await review(c.tenantId, { decision: 'APPROVE' })).body.data.changed).toBe(false)

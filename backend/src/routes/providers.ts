@@ -18,8 +18,9 @@ import {
 
 const router = Router()
 
-router.get('/:id/availability', availabilityController.getProviderAvailability)
-
+// Every route here is authenticated. The public, go-live-gated way to read
+// open slots is GET /public/availability; there is deliberately no
+// unauthenticated provider-slots route (see availabilityController).
 router.use(protect)
 router.use(requireClinic)
 
