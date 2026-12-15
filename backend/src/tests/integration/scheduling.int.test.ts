@@ -794,8 +794,7 @@ describe('Recurring series cancel (F1.2 backend)', () => {
 describe('P0c: a time that has already passed is not offered', () => {
   // The fixture's provider works 00:00-23:59 UTC on all seven weekdays, so
   // "today" would otherwise return the whole day whatever the hour.
-  const dayKey = (offsetDays: number) =>
-    DateTime.utc().plus({ days: offsetDays }).toISODate() as string
+  const dayKey = (offsetDays: number) => DateTime.utc().plus({ days: offsetDays }).toISODate()
 
   const availability = async (date: string) => {
     const res = await api(
