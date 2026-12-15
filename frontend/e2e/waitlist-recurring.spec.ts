@@ -6,7 +6,7 @@
  */
 import { expect, test } from '@playwright/test'
 import { installMockApi } from './mockApi'
-import { expectNoSeriousA11yViolations } from './helpers'
+import { expectNoSeriousA11yViolations, pickFromCombobox } from './helpers'
 import {
   CLINIC_ID,
   PATIENT,
@@ -57,7 +57,7 @@ test('F1.2 front desk books a weekly recurring series, then cancels it', async (
   await page.getByRole('button', { name: 'New recurring series' }).click()
 
   const dialog = page.getByRole('dialog', { name: 'New recurring series' })
-  await dialog.getByLabel('Patient').selectOption({ label: PATIENT.name })
+  await pickFromCombobox(dialog, 'Patient', new RegExp(PATIENT.name))
   await dialog.getByLabel('Service').selectOption({ label: SERVICES.consult.name })
   await dialog.getByLabel('Clinician').selectOption({ label: 'Avery Lane' })
   // First visit a week out, so every visit in the series is upcoming.
