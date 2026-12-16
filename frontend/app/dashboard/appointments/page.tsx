@@ -30,7 +30,7 @@ import {
 import type { DateRangeOption, DateRange } from '@/components/ui-system/DateRangeFilter'
 import { PageContainer } from '@/components/layout'
 import { StatusBadge } from '@/components/common/StatusBadge'
-import { VisitTypeBadge } from '@/components/appointments/VisitTypeBadge'
+import { VisitMarkers } from '@/components/appointments/FollowUpBadge'
 import { ClinicianPopover } from '@/components/appointments/ClinicianPopover'
 import {
   CancelAppointmentDialog,
@@ -245,7 +245,7 @@ export default function AppointmentsPage() {
                             : ((apt as ProviderAppointment).patient?.name ?? 'Unknown patient')}
                         </p>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                          <VisitTypeBadge visitType={apt.visitType} />
+                          <VisitMarkers appointment={apt} />
                           {apt.recurringSeriesId && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
                               <Repeat className="h-3 w-3" aria-hidden="true" /> Weekly series

@@ -1,6 +1,7 @@
 'use client'
 
 import React from 'react'
+import { FollowUpBadge } from '@/components/appointments/FollowUpBadge'
 import { useQuery } from '@tanstack/react-query'
 import Link from 'next/link'
 import { useAuth } from '@/contexts/AuthContext'
@@ -213,8 +214,10 @@ function ProviderDashboardContent() {
                 </span>
               </div>
               <div>
-                <p className="text-lg font-semibold leading-tight">
+                <p className="flex items-center gap-2 text-lg font-semibold leading-tight">
                   {currentAppointment.patient?.name ?? 'Patient'}
+                  {/* F10, on a dark hero. */}
+                  <FollowUpBadge appointment={currentAppointment} onDark />
                 </p>
                 <p className="text-xs text-white/65">
                   {currentAppointment.service?.name ?? 'Consultation'} ·{' '}
@@ -375,6 +378,8 @@ function ProviderDashboardContent() {
                                 <p className="truncate font-semibold text-slate-900">
                                   {apt.patient?.name ?? 'Patient'}
                                 </p>
+                                {/* F10. */}
+                                <FollowUpBadge appointment={apt} />
                                 {isCurrent && (
                                   <span className="inline-flex items-center gap-1 rounded-full bg-[#0D9488] px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white">
                                     <span className="h-1 w-1 animate-pulse rounded-full bg-white" />

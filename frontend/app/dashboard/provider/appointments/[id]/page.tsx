@@ -64,6 +64,7 @@ import { AddServiceDialog } from '@/components/invoice/AddServiceDialog'
 import { IntakeFormsSection } from '@/components/intake/IntakeFormsSection'
 import { PatientRecordSheet } from '@/components/patient/PatientRecordSheet'
 import { EntitlementsBadge } from '@/components/patient/EntitlementsBadge'
+import { VisitMarkers } from '@/components/appointments/FollowUpBadge'
 import { ManualNoteModal } from '@/components/visit/ManualNoteModal'
 import { Skeleton } from '@/components/ui/skeleton'
 import { getOnboardingForAppointment, getPatientForms } from '@/lib/formsApi'
@@ -252,6 +253,10 @@ export default function ProviderAppointmentDetailPage() {
                 <div className="flex flex-wrap items-center gap-3">
                   <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{patientName}</h1>
                   <StatusBadge status={appointment.status} variant="appointment" />
+                  {/* F18/F10, beside the status: on a dark hero both badges
+                      need the onDark treatment EntitlementsBadge already
+                      uses, or they read as disabled. */}
+                  <VisitMarkers appointment={appointment} onDark />
                   {/* F6 (H11): entitlements live beside the name, not in a rail panel. */}
                   <EntitlementsBadge entitlements={entitlements} onDark />
                 </div>

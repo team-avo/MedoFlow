@@ -11,6 +11,7 @@ import { providerLabel } from '@/lib/providerLabel'
 import { addDaysToDateKey, dateKeyInZone, formatTime, startOfDayInZone } from '@/lib/timezone'
 import { AppCard, AppCardContent, AppCardHeader, AppCardTitle } from '@/components/ui-system'
 import { StatusBadge } from '@/components/common/StatusBadge'
+import { FollowUpBadge } from '@/components/appointments/FollowUpBadge'
 import { cn } from '@/lib/utils'
 
 const ACTIVE = new Set(['CONFIRMED', 'PENDING_PAYMENT', 'PENDING_PROVIDER_APPROVAL'])
@@ -99,8 +100,10 @@ export function TodayAppointmentsCard({ className }: { className?: string }) {
                   {formatTime(a.startTime)}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-slate-900">
+                  <p className="flex items-center gap-1.5 truncate text-sm font-medium text-slate-900">
                     {a.patient?.name ?? 'Patient'}
+                    {/* F10. */}
+                    <FollowUpBadge appointment={a} />
                   </p>
                   {/* F3.1: the clinician is always named, in the same words
                       the rest of the product uses, and is not reduced to grey
