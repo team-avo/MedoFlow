@@ -88,11 +88,11 @@ export const updateService = asyncHandler(
     const id = req.params.id as string
     const serviceId = req.params.serviceId as string
     const clinicId = req.user!.clinicId!
-    const { priceOverride } = req.body as { priceOverride?: number | string | null }
+    const prices = req.body as providerService.ProviderServicePrices
     const assignment = await providerService.updateProviderService(
       id,
       serviceId,
-      priceOverride,
+      prices,
       clinicId,
       req.user!.id
     )

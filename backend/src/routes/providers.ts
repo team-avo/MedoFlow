@@ -61,6 +61,44 @@ router.put(
   })
 )
 
+/**
+ * F19: put the signed-in clinician's own provider id into req.params.id, so
+ * the /me price routes reuse the admin controllers and schemas with nothing in
+ * the URL for a caller to tamper with.
+ *
+ * It must run BEFORE validateRequest. validateRequest reassigns req.params
+ * from its own schema, so with the order reversed the params parse 400s on a
+ * missing id on every save.
+ */
+const resolveMyProviderId = asyncHandler(async (req, _res, next) => {
+  const provider = await providerProfileService.getMyProviderId(req.user!.id)
+  req.params = { ...req.params, id: provider.id } as typeof req.params
+  next()
+})
+
+// A clinician reads and sets their own rates here. The admin route that takes
+// a provider id in the URL stays SUPER_ADMIN only: "a provider may edit their
+// own prices" must not become an ownership check bolted onto that route,
+// because authorize() short-circuits for SUPER_ADMIN and PLATFORM_ADMIN and a
+// second middleware would be skipped for them.
+//
+// Deliberately no POST or DELETE: which services a clinician offers is the
+// clinic's call. F19 grants price editing only.
+router.get(
+  '/me/services',
+  authorize(Role.PROVIDER, Role.SUPER_ADMIN),
+  resolveMyProviderId,
+  providerController.listServices
+)
+
+router.put(
+  '/me/services/:serviceId',
+  authorize(Role.PROVIDER, Role.SUPER_ADMIN),
+  resolveMyProviderId,
+  validateRequest(providerServiceUpdateSchema),
+  providerController.updateService
+)
+
 router.get(
   '/me/scribe-templates',
   authorize(Role.PROVIDER, Role.SUPER_ADMIN),

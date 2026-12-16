@@ -366,6 +366,11 @@ export async function bookProposal(
         bookingSource: 'PROVIDER',
         staffBooking: true,
         collectAtDesk: true,
+        // F19: this is the only path that books a follow-up, so it is the only
+        // place that asks for follow-up pricing. Keep collectAtDesk: the visit
+        // is still confirmed with nothing owed at the door, and F11's payment
+        // link hangs off it rather than gating it.
+        followUp: true,
       }
     )
     const appointment = booked.appointment

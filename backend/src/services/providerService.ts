@@ -1,4 +1,5 @@
 import * as argon2 from 'argon2'
+import type { Prisma } from '@prisma/client'
 import prisma from '../config/prisma'
 import type { ApiError } from '../types/errors'
 import * as auditService from './auditService'
@@ -6,6 +7,7 @@ import * as passwordSetupService from './passwordSetupService'
 import * as emailService from './emailService'
 import { clinicScope, withTenantBypass } from '../config/tenantContext'
 import { uniqueEntitySlug } from '../site/services/slugService'
+import { priceAuditValue, priceChanged } from '../utils/money'
 
 export interface CreateProviderServiceInput {
   serviceId: string
@@ -729,10 +731,24 @@ export const addProviderService = async (
   return assignment
 }
 
+/**
+ * F19: the prices a clinician may set on one of their own services.
+ *
+ * Each key carries three states of its own: absent leaves the stored value
+ * alone, null clears it so the clinic's price is inherited again, a number
+ * sets it. Two separate screens save these (the owner's provider page sets the
+ * standard rate, the clinician's own page sets both), so a save that names one
+ * price must never wipe the other.
+ */
+export interface ProviderServicePrices {
+  priceOverride?: number | string | null
+  followUpPriceOverride?: number | string | null
+}
+
 export const updateProviderService = async (
   providerId: string,
   serviceId: string,
-  priceOverride: number | string | null | undefined,
+  prices: ProviderServicePrices,
   clinicId: string,
   performedById: string
 ) => {
@@ -753,13 +769,14 @@ export const updateProviderService = async (
     throw err
   }
 
-  const newPrice = priceOverride ?? null
-  const oldStr = existing.priceOverride?.toString() ?? null
-  const newStr = newPrice != null ? String(newPrice) : null
-
   const updated = await prisma.providerService.update({
     where: { id: existing.id },
-    data: { priceOverride: newPrice },
+    data: {
+      ...(prices.priceOverride !== undefined && { priceOverride: prices.priceOverride }),
+      ...(prices.followUpPriceOverride !== undefined && {
+        followUpPriceOverride: prices.followUpPriceOverride,
+      }),
+    },
     include: {
       service: {
         include: { discipline: { select: { id: true, name: true } } },
@@ -767,15 +784,31 @@ export const updateProviderService = async (
     },
   })
 
-  if (oldStr !== newStr) {
+  // One audit row per price that actually moved, keyed by fieldChanged, which
+  // is how the other money audits in this codebase are queried.
+  const priceAudits: Array<{
+    field: 'priceOverride' | 'followUpPriceOverride'
+    before: Prisma.Decimal | null
+    after: number | string | null | undefined
+  }> = [
+    { field: 'priceOverride', before: existing.priceOverride, after: prices.priceOverride },
+    {
+      field: 'followUpPriceOverride',
+      before: existing.followUpPriceOverride,
+      after: prices.followUpPriceOverride,
+    },
+  ]
+  for (const audit of priceAudits) {
+    if (audit.after === undefined) continue
+    if (!priceChanged(audit.before, audit.after)) continue
     await auditService.logAudit({
       clinicId,
       entityType: 'ProviderService',
       entityId: existing.id,
       action: 'UPDATE',
-      fieldChanged: 'priceOverride',
-      oldValue: oldStr,
-      newValue: newStr,
+      fieldChanged: audit.field,
+      oldValue: priceAuditValue(audit.before),
+      newValue: priceAuditValue(audit.after),
       performedById,
     })
   }

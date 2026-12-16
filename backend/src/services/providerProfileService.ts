@@ -50,6 +50,24 @@ export async function getMyProfile(userId: string) {
   return getProviderForUser(userId)
 }
 
+/**
+ * F19: the signed-in clinician's own provider row, for the /me routes that
+ * read and set their prices. Same scoping and same 404 as every other /me
+ * route, so an owner who is not a clinician gets a clean "you do not have a
+ * provider record" rather than somebody else's services.
+ *
+ * Written deliberately with the name and shape the scheduling branch uses for
+ * its own self-resolution helper, so merging the two is a delete rather than a
+ * rename.
+ */
+export async function getMyProviderId(userId: string): Promise<{
+  id: string
+  clinicId: string
+}> {
+  const provider = await getProviderForUser(userId)
+  return { id: provider.id, clinicId: provider.clinicId }
+}
+
 export async function updateMyProfile(userId: string, input: ProviderProfileUpdate) {
   const provider = await getProviderForUser(userId)
 

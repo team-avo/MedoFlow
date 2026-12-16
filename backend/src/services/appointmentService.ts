@@ -17,6 +17,7 @@ import * as waitlistService from './waitlistService'
 import * as packageUsageService from './packageUsageService'
 import * as membershipService from './membershipService'
 import * as slotHoldService from './slotHoldService'
+import { resolveVisitPrice } from './pricing'
 import * as availabilityService from './availabilityService'
 import {
   MIN_APPOINTMENT_DURATION_MINUTES,
@@ -83,6 +84,17 @@ export interface CreateAppointmentContext {
    * The appointment is confirmed straight away with nothing charged now.
    */
   collectAtDesk?: boolean
+  /**
+   * F19: this booking is a follow-up, so the clinic's and the clinician's
+   * follow-up prices apply. Set by followUpProposalService.bookProposal, the
+   * only path that books one.
+   *
+   * It is on the context and not on CreateAppointmentData on purpose. The data
+   * object is filled from request bodies, so a patient booking online could
+   * otherwise claim the follow-up price for a first visit; the context is only
+   * ever assembled server-side.
+   */
+  followUp?: boolean
   /**
    * Staff only, and audited: record a visit whose start time has already passed.
    * For a genuine back-dated entry, e.g. writing up a walk-in after the fact.
@@ -543,7 +555,11 @@ export const createAppointment = async (
         )
       }
 
-      const standardPriceAtBooking = assignment.priceOverride ?? assignment.service.defaultPrice
+      // F19: the one place a visit's price is decided. When F18's
+      // Appointment.visitType lands, this becomes
+      // `data.visitType === 'FOLLOW_UP'` and the context flag goes away.
+      const isFollowUp = context?.followUp === true
+      const standardPriceAtBooking = resolveVisitPrice(assignment, { followUp: isFollowUp })
 
       // Check for package usage
       let usingPackage = false

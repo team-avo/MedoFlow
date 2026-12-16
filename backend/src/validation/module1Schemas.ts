@@ -24,12 +24,37 @@ export const phoneSchema = z
     return digits >= 7 && digits <= 15
   }, 'Enter a valid phone number')
 
-const optionalPriceOverride = z.preprocess((value) => {
-  if (value === '' || value === null || value === undefined) {
-    return undefined
-  }
-  return value
-}, z.coerce.number().min(0, 'Price override must be 0 or greater').optional())
+/**
+ * The most a single price may be. Decimal(10,2) holds far more, but a price in
+ * the millions is a typo, and the inline price editors mirror this rule in the
+ * browser so the two agree on what they reject.
+ */
+export const MAX_PRICE = 1_000_000
+
+const priceAmount = (label: string) =>
+  z.coerce.number().min(0, `${label} must be 0 or greater`).max(MAX_PRICE, `${label} is too large`)
+
+const optionalPriceOverride = z.preprocess(
+  (value) => (value === '' || value === null || value === undefined ? undefined : value),
+  priceAmount('Price override').optional()
+)
+
+/**
+ * F19: a price with three states, which optionalPriceOverride cannot express
+ * because it collapses '' and null to undefined.
+ *
+ *   absent  -> leave the stored value alone
+ *   null    -> clear it back to the default it inherits
+ *   number  -> set it, and 0 is a real price, not "unset"
+ *
+ * z.null() comes first in the union on purpose: z.coerce.number() turns null
+ * into 0, so a number-first union would silently store 0 for a cleared field.
+ */
+const clearablePrice = (label: string) =>
+  z.preprocess(
+    (value) => (value === '' || value === null ? null : value),
+    z.union([z.null(), priceAmount(label)]).optional()
+  )
 
 export const patientRegistrationSchema = {
   body: z.object({
@@ -65,6 +90,17 @@ export const clinicUpdateSchema = {
       email: emailSchema.optional(),
       /** F1: lock the consultation room until the patient's onboarding form is done. */
       requireOnboardingForm: z.boolean().optional(),
+      /** F11: ask the patient to pay before the visit. Never blocks the visit. */
+      collectPaymentBeforeVisit: z.boolean().optional(),
+      /**
+       * F11: how many hours before the visit the payment link goes out. Null
+       * sends it as soon as the follow-up is booked. Capped at 14 days, past
+       * which a link that expires 12 hours after the visit is a nonsense.
+       */
+      paymentLinkLeadHours: z.preprocess(
+        (value) => (value === '' || value === null ? null : value),
+        z.union([z.null(), z.coerce.number().int().min(1).max(336)]).optional()
+      ),
     })
     .refine((value) => Object.keys(value).length > 0, {
       message: 'At least one field must be provided',
@@ -163,7 +199,12 @@ export const serviceCreateSchema = {
     disciplineId: cuidSchema,
     name: z.string().trim().min(1, 'Name is required'),
     duration: z.coerce.number().int().min(1, 'Duration must be at least 1 minute'),
-    defaultPrice: z.coerce.number().min(0, 'Default price must be 0 or greater'),
+    defaultPrice: z.coerce
+      .number()
+      .min(0, 'Default price must be 0 or greater')
+      .max(MAX_PRICE, 'Default price is too large'),
+    /** F19: null or absent means a follow-up costs the same as a first visit. */
+    followUpPrice: clearablePrice('Follow-up price'),
     taxApplicable: z.boolean().optional(),
     /** CTO-31: the visit type a new booking starts with. */
     defaultMode: z.enum(['IN_PERSON', 'VIRTUAL']).optional(),
@@ -179,7 +220,13 @@ export const serviceUpdateSchema = {
       disciplineId: cuidSchema.optional(),
       name: z.string().trim().min(1, 'Name is required').optional(),
       duration: z.coerce.number().int().min(1, 'Duration must be at least 1 minute').optional(),
-      defaultPrice: z.coerce.number().min(0, 'Default price must be 0 or greater').optional(),
+      defaultPrice: z.coerce
+        .number()
+        .min(0, 'Default price must be 0 or greater')
+        .max(MAX_PRICE, 'Default price is too large')
+        .optional(),
+      /** F19: send null to clear it, so follow-ups go back to the main price. */
+      followUpPrice: clearablePrice('Follow-up price'),
       taxApplicable: z.boolean().optional(),
       defaultMode: z.enum(['IN_PERSON', 'VIRTUAL']).optional(),
     })
@@ -252,8 +299,13 @@ export const providerServiceUpdateSchema = {
     id: cuidSchema,
     serviceId: cuidSchema,
   }),
+  // Both fields are clearable, so each one says for itself whether it is being
+  // left alone or wiped. The screens that save a price send the key they edited
+  // and nothing else, so one of the two prices can never clear the other.
   body: z.object({
-    priceOverride: optionalPriceOverride,
+    priceOverride: clearablePrice('Price override'),
+    /** F19: this clinician's own follow-up rate for the service. */
+    followUpPriceOverride: clearablePrice('Follow-up price'),
   }),
 }
 
