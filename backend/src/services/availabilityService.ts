@@ -233,13 +233,21 @@ export const findProviderHoursConflict = async (
   if (!date) return null
   const { weekday } = getDateWindow(date, params.timezone)
 
+  // The next weekday comes along too, because a visit beginning late in the
+  // evening ends on the following date and a weekly shift row belongs to one
+  // weekday; isSlotWithinSchedules merges the two before asking. Whether the
+  // clinician works at all is still a question about the START day only: a
+  // walk-in at 23:46 on a day off is 'no_hours_that_day', not an appointment
+  // belonging to tomorrow's shift.
+  const nextWeekday = (weekday + 1) % 7
   const availability = await client.providerAvailability.findMany({
-    where: { providerId: params.providerId, weekday },
-    select: { startTime: true, endTime: true, locationId: true },
+    where: { providerId: params.providerId, weekday: { in: [weekday, nextWeekday] } },
+    select: { startTime: true, endTime: true, locationId: true, weekday: true },
   })
-  const schedules = availability.filter(
+  const hereOrEverywhere = availability.filter(
     (a) => (a.locationId ?? null) === params.locationId || a.locationId == null
   )
+  const schedules = hereOrEverywhere.filter((a) => a.weekday === weekday)
   if (schedules.length === 0) return 'no_hours_that_day'
 
   return isSlotWithinSchedules({
@@ -248,6 +256,7 @@ export const findProviderHoursConflict = async (
     start: params.startTime,
     end: params.endTime,
     schedules,
+    nextDaySchedules: hereOrEverywhere.filter((a) => a.weekday === nextWeekday),
   })
     ? null
     : 'outside_hours'
