@@ -1,63 +1,20 @@
+/**
+ * Availability management for a clinic's own staff. Every handler here is
+ * reached through routes/providers.ts, which is authenticated end to end.
+ *
+ * There used to be a `getProviderAvailability` serving open slots to anyone:
+ * it was mounted before `protect`, read across tenants under
+ * `withTenantBypass`, and never called `assertClinicLive`, so a caller
+ * holding a provider id could read the schedule of a clinic still in review,
+ * which is exactly what the gate on /public/availability exists to prevent.
+ * Nothing called it. Reading slots publicly is GET /public/availability, and
+ * staff read them through GET /appointments/availability.
+ */
 import type { Request, Response, NextFunction } from 'express'
 import * as availabilityService from '../services/availabilityService'
 import { successResponse } from '../utils/apiResponse'
 import { asyncHandler } from '../utils/asyncHandler'
 import type { ApiError } from '../types/errors'
-import prisma from '../config/prisma'
-import { withTenantBypass } from '../config/tenantContext'
-
-export const getProviderAvailability = asyncHandler(
-  async (req: Request, res: Response, _next: NextFunction): Promise<void> => {
-    const providerId = req.params.id as string
-    const date = req.query.date as string
-    const serviceId = req.query.serviceId as string | undefined
-    const locationId = req.query.locationId as string | undefined
-    const serviceDuration = req.query.serviceDuration as string
-
-    if (!date || !serviceDuration || !serviceId) {
-      const err = new Error('date, serviceId, and serviceDuration are required') as ApiError
-      err.statusCode = 400
-      throw err
-    }
-
-    const serviceDurationMinutes = parseInt(serviceDuration, 10)
-    if (isNaN(serviceDurationMinutes) || serviceDurationMinutes <= 0) {
-      const err = new Error('serviceDuration must be a positive number') as ApiError
-      err.statusCode = 400
-      throw err
-    }
-
-    // Mounted before `protect` in routes/providers.ts (unauthenticated, no
-    // tenant context): resolve the provider's clinic publicly, then compute
-    // slots scoped to that clinic.
-    const provider = await withTenantBypass('public:provider_availability', () =>
-      prisma.provider.findFirst({
-        where: { id: providerId, isActive: true },
-        select: { clinicId: true },
-      })
-    )
-    if (!provider) {
-      const err = new Error('Provider not found') as ApiError
-      err.statusCode = 404
-      throw err
-    }
-
-    const clinicId = req.clinicId ?? provider.clinicId
-
-    const slots = await withTenantBypass('public:provider_availability', () =>
-      availabilityService.getAvailableSlots({
-        providerId,
-        serviceId,
-        locationId: locationId ?? null,
-        serviceDurationMinutes,
-        date,
-        clinicId: clinicId ?? undefined,
-      })
-    )
-
-    successResponse(res, 200, 'Availability retrieved', { slots })
-  }
-)
 
 export const previewAvailabilityUpdate = asyncHandler(
   async (req: Request, res: Response, _next: NextFunction): Promise<void> => {

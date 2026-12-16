@@ -21,6 +21,7 @@ import { getCalendarAppointments } from '@/lib/calendarApi'
 import { getDayRange, formatDayLabel } from '@/lib/calendarUtils'
 import { addDaysToDateKey, dateKeyInZone } from '@/lib/timezone'
 import { ScheduleGrid } from './ScheduleGrid'
+import { ScheduleScroller } from './ScheduleScroller'
 import { AppCard, AppCardContent } from '@/components/ui-system'
 
 interface Props {
@@ -95,13 +96,22 @@ export function DayPeekCard({ initialDate }: Props) {
                 <ChevronRight className="h-4 w-4" />
               </button>
             </div>
-            <div className="max-h-80 overflow-auto rounded-xl border border-slate-200">
-              {isLoading ? (
+            {isLoading ? (
+              <div className="rounded-xl border border-slate-200">
                 <p className="p-4 text-xs text-slate-500">Loading your day…</p>
-              ) : (
+              </div>
+            ) : (
+              // This 320px window now looks onto a full day rather than a
+              // third of one, so without the shared opening position it would
+              // land on midnight: five hours of empty rows above the first
+              // visit, which is worse than what it replaced.
+              <ScheduleScroller
+                columns={columns}
+                className="max-h-80 rounded-xl border border-slate-200"
+              >
                 <ScheduleGrid columns={columns} headerFormat="short" />
-              )}
-            </div>
+              </ScheduleScroller>
+            )}
           </>
         )}
       </AppCardContent>

@@ -204,4 +204,28 @@ describe('a clinic with hours open all week is unaffected', () => {
     const res = await book(openOwner, open, slot(4, 14))
     expect(res.status, JSON.stringify(res.body)).toBe(201)
   })
+
+  /**
+   * The clinic's day is stored as 00:00-23:59 because 24:00 is not a time of
+   * day, and availability rows belong to one weekday each. A 30-minute visit
+   * beginning at 23:46 ends on the next date, so nothing in Wednesday's rows
+   * could engulf it and the front desk was told the time was outside hours by
+   * a clinic that never closes. CI met this as freshClinicNoWebsite failing
+   * for the half hour before midnight in America/Chicago; this pins it on a
+   * fixed date instead of waiting for the clock to come round.
+   */
+  it('books a visit that runs past midnight', async () => {
+    const res = await book(openOwner, open, nextWeekdayAt(3, 23, 46))
+    expect(res.status, JSON.stringify(res.body)).toBe(201)
+  })
+})
+
+describe('the next day does not widen a clinic that actually closes', () => {
+  it('still refuses a visit running past a 17:00 close, even though tomorrow is a working day', async () => {
+    // Tuesday 16:46 to 17:16, with Wednesday 09:00-17:00 right behind it. The
+    // midnight bridge spans one minute, not sixteen hours.
+    const res = await book(narrowOwner, narrow, nextWeekdayAt(2, 16, 46))
+    expect(res.status, JSON.stringify(res.body)).toBe(400)
+    expect(res.body.code).toBe('outside_provider_hours')
+  })
 })

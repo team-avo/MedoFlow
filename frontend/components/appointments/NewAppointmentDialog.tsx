@@ -10,7 +10,7 @@
  * location and a time from real availability, or press "Walk-in, now" for the
  * next free time today. A prepay service can be marked "collect at desk".
  */
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
 import { Copy, UserPlus, Zap } from 'lucide-react'
@@ -24,7 +24,8 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { dateKeyInZone, formatSlotTime } from '@/lib/timezone'
+import { AppCombobox, SlotPicker } from '@/components/ui-system'
+import { dateKeyInZone, formatSlotTime, isTodayKey } from '@/lib/timezone'
 import { getClinicPatients, contactLabel, type ClinicPatient } from '@/lib/patientApi'
 import {
   createClinicPatient,
@@ -63,7 +64,6 @@ export function NewAppointmentDialog({
   const toast = useAppToast()
   const [patientMode, setPatientMode] = useState<'existing' | 'new'>('existing')
   const [patientId, setPatientId] = useState('')
-  const [patientQuery, setPatientQuery] = useState('')
   const [newName, setNewName] = useState('')
   const [newEmail, setNewEmail] = useState('')
   const [newPhone, setNewPhone] = useState('')
@@ -136,24 +136,15 @@ export function NewAppointmentDialog({
     enabled: open && !!serviceId && !!effectiveProviderId && !!date,
   })
 
-  const filteredPatients = useMemo(() => {
-    const q = patientQuery.trim().toLowerCase()
-    if (!q) return patients
-    return patients.filter(
-      (p) => p.name.toLowerCase().includes(q) || contactLabel(p.email)?.toLowerCase().includes(q)
-    )
-  }, [patients, patientQuery])
-
-  // The filter was correct but invisible: every result lived inside a closed
-  // <select>, so typing a name changed nothing on screen and a search that
-  // matched nothing looked identical to one that matched everything. When the
-  // search narrows to a single patient, pick them, but only while nothing in
-  // the list is already chosen, so this never overrides a deliberate choice.
-  const soleMatch = filteredPatients.length === 1 ? filteredPatients[0] : undefined
-  const selectionVisible = filteredPatients.some((p) => p.id === patientId)
-  useEffect(() => {
-    if (soleMatch && !selectionVisible) setPatientId(soleMatch.id)
-  }, [soleMatch, selectionVisible])
+  // F3.3: the e-mail is what distinguishes two patients with the same name,
+  // so it rides along as the option's hint and is searched with it. The
+  // filtering, the match count and the auto-select on a sole match are all
+  // gone from here: they existed to compensate for results the user could not
+  // see, and the combobox shows them instead.
+  const patientOptions = useMemo(
+    () => patients.map((p) => ({ value: p.id, label: p.name, hint: contactLabel(p.email) })),
+    [patients]
+  )
 
   const newPatientValid =
     newName.trim().length >= 2 && (newEmail.trim().length > 0 || newPhone.trim().length > 0)
@@ -168,7 +159,6 @@ export function NewAppointmentDialog({
   const reset = () => {
     setPatientMode('existing')
     setPatientId('')
-    setPatientQuery('')
     setNewName('')
     setNewEmail('')
     setNewPhone('')
@@ -407,50 +397,15 @@ export function NewAppointmentDialog({
                 ))}
               </div>
               {patientMode === 'existing' ? (
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <div className="space-y-1">
-                    <Input
-                      aria-label="Search patients"
-                      placeholder="Search by name or email"
-                      value={patientQuery}
-                      onChange={(e) => setPatientQuery(e.target.value)}
-                    />
-                    {patientQuery.trim().length > 0 && (
-                      <p
-                        className={cn(
-                          'text-xs',
-                          filteredPatients.length === 0 ? 'text-amber-700' : 'text-slate-500'
-                        )}
-                        role="status"
-                      >
-                        {filteredPatients.length === 0
-                          ? 'No patients match that search.'
-                          : filteredPatients.length === 1
-                            ? '1 match, selected below.'
-                            : `${filteredPatients.length} matches`}
-                      </p>
-                    )}
-                  </div>
-                  <select
-                    id="appt-patient"
-                    aria-label="Patient"
-                    className={selectClass}
-                    value={patientId}
-                    onChange={(e) => setPatientId(e.target.value)}
-                  >
-                    <option value="">Select a patient</option>
-                    {/* F3.3: the e-mail is what distinguishes two patients
-                        with the same name; a name-only list could not. */}
-                    {filteredPatients.map((p) => {
-                      const contact = contactLabel(p.email)
-                      return (
-                        <option key={p.id} value={p.id}>
-                          {contact ? `${p.name} · ${contact}` : p.name}
-                        </option>
-                      )
-                    })}
-                  </select>
-                </div>
+                <AppCombobox
+                  id="appt-patient"
+                  aria-label="Patient"
+                  options={patientOptions}
+                  value={patientId}
+                  onValueChange={setPatientId}
+                  placeholder="Search by name or email"
+                  emptyMessage="No patients match that search."
+                />
               ) : (
                 <div className="grid gap-2 sm:grid-cols-3">
                   <Input
@@ -618,27 +573,29 @@ export function NewAppointmentDialog({
                     <p className="text-sm text-slate-600">Loading times…</p>
                   ) : slots.length === 0 ? (
                     <p className="text-sm text-slate-600">
-                      No open times on this date. &quot;Walk-in, now&quot; still books today.
+                      {/* Past times are no longer offered (P0c), so this now also
+                          shows late in a day whose morning was free. The walk-in
+                          escape hatch is the right thing to point at -- but only
+                          for today: pickWalkInNow resets the date to today, so
+                          promising it on a date three weeks out was a lie. */}
+                      {isTodayKey(date)
+                        ? 'No open times left today. "Walk-in, now" still books a time.'
+                        : 'No open times on this date.'}
                     </p>
                   ) : (
-                    <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                      {slots.map((s) => (
-                        <button
-                          key={s.start}
-                          type="button"
-                          data-testid="slot-option"
-                          aria-pressed={slot?.start === s.start}
-                          onClick={() => setSlot(s)}
-                          className={`rounded-md border px-2 py-1.5 text-sm ${
-                            slot?.start === s.start
-                              ? 'border-brand bg-brand-soft text-brand-strong'
-                              : 'border-border hover:bg-muted'
-                          }`}
-                        >
-                          {formatSlotTime(s.start, date)}
-                        </button>
-                      ))}
-                    </div>
+                    // Capped here, unlike the other two dialogs: this one has
+                    // the most fields under it, and an all-day provider on
+                    // 30-minute steps is ~48 buttons, which pushed Book off
+                    // the bottom. The DialogContent already scrolls, so this
+                    // is a nested scroller -- the lesser of the two evils.
+                    <SlotPicker
+                      slots={slots}
+                      date={date}
+                      selectedStart={slot?.start ?? null}
+                      onSelect={setSlot}
+                      columns={4}
+                      maxHeight="min(38vh, 300px)"
+                    />
                   )}
                   {slot && (
                     <p className="text-xs text-slate-600" data-testid="chosen-time">

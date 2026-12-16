@@ -10,6 +10,7 @@ import {
   DEFAULT_SLOT_STEP_MINUTES,
   getDateWindow,
   isSlotWithinSchedules,
+  dropPastSlots,
   MIN_APPOINTMENT_DURATION_MINUTES,
 } from './schedulingCore'
 
@@ -232,13 +233,21 @@ export const findProviderHoursConflict = async (
   if (!date) return null
   const { weekday } = getDateWindow(date, params.timezone)
 
+  // The next weekday comes along too, because a visit beginning late in the
+  // evening ends on the following date and a weekly shift row belongs to one
+  // weekday; isSlotWithinSchedules merges the two before asking. Whether the
+  // clinician works at all is still a question about the START day only: a
+  // walk-in at 23:46 on a day off is 'no_hours_that_day', not an appointment
+  // belonging to tomorrow's shift.
+  const nextWeekday = (weekday + 1) % 7
   const availability = await client.providerAvailability.findMany({
-    where: { providerId: params.providerId, weekday },
-    select: { startTime: true, endTime: true, locationId: true },
+    where: { providerId: params.providerId, weekday: { in: [weekday, nextWeekday] } },
+    select: { startTime: true, endTime: true, locationId: true, weekday: true },
   })
-  const schedules = availability.filter(
+  const hereOrEverywhere = availability.filter(
     (a) => (a.locationId ?? null) === params.locationId || a.locationId == null
   )
+  const schedules = hereOrEverywhere.filter((a) => a.weekday === weekday)
   if (schedules.length === 0) return 'no_hours_that_day'
 
   return isSlotWithinSchedules({
@@ -247,6 +256,7 @@ export const findProviderHoursConflict = async (
     start: params.startTime,
     end: params.endTime,
     schedules,
+    nextDaySchedules: hereOrEverywhere.filter((a) => a.weekday === nextWeekday),
   })
     ? null
     : 'outside_hours'
@@ -329,7 +339,7 @@ function computeProviderDaySlots(
     blocked.push({ start: new Date(busy.startTime), end: new Date(busy.endTime) })
   }
 
-  return buildCandidateSlots({
+  const candidates = buildCandidateSlots({
     date: params.date,
     timezone: day.timezone,
     locationId: day.locationId,
@@ -343,6 +353,23 @@ function computeProviderDaySlots(
     blocked,
     stepMinutes: DEFAULT_SLOT_STEP_MINUTES,
   })
+
+  // P0c: a time that has already passed cannot be booked, so it is not offered.
+  // `validateAppointmentWindow` refuses anything earlier than this with a 400
+  // `past_start`, and a list that advertises a time the booking endpoint would
+  // reject is the whole defect: at 22:35 the staff dialog was still showing
+  // 09:00, and the voice agent was reading the four EARLIEST slots of the day
+  // down the phone to an afternoon caller.
+  //
+  // The filter sits here rather than in `buildCandidateSlots`, which stays a
+  // pure function of its arguments, and rather than in the availability
+  // controller, which is only one of this function's five callers (the voice
+  // agent, follow-up proposals, slot holds and the legacy provider route are
+  // the others). Every path to a bookable slot runs through here.
+  //
+  // The boundary itself lives in `dropPastSlots`, next to the tolerance it
+  // reads, so this and the booking path cannot drift apart.
+  return dropPastSlots(candidates, now)
 }
 
 /**

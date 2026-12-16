@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { STAFF_EMAIL, STAFF_PASSWORD } from './mockApi'
 
@@ -38,4 +38,24 @@ export async function expectNoSeriousA11yViolations(page: Page, include: string)
   const describe = (v: (typeof serious)[number]) =>
     `${v.id}: ${v.help} → ${v.nodes.map((n) => `${n.target.join(' ')} [${n.any.map((c) => c.message).join(' | ')}]`).join('; ')}`
   expect(serious.map(describe)).toEqual([])
+}
+
+/**
+ * Choose an option in an AppCombobox.
+ *
+ * The patient pickers stopped being native selects, so `selectOption()` no
+ * longer applies to them: type enough to narrow the list, then click the row.
+ * Typing rather than just opening is deliberate, because it exercises the
+ * filtering that is the whole reason the control exists.
+ */
+export async function pickFromCombobox(
+  scope: Page | Locator,
+  fieldLabel: string,
+  optionName: string | RegExp
+) {
+  const input = scope.getByRole('combobox', { name: fieldLabel })
+  await input.click()
+  await input.fill(typeof optionName === 'string' ? optionName.split(' ')[0]! : '')
+  await scope.getByRole('option', { name: optionName }).first().click()
+  await expect(input).not.toHaveValue('')
 }

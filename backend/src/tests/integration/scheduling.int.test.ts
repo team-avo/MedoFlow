@@ -790,3 +790,46 @@ describe('Recurring series cancel (F1.2 backend)', () => {
     expect(Number(res.body.data.appointment.service.cancellationFeeValue)).toBe(25)
   })
 })
+
+describe('P0c: a time that has already passed is not offered', () => {
+  // The fixture's provider works 00:00-23:59 UTC on all seven weekdays, so
+  // "today" would otherwise return the whole day whatever the hour.
+  const dayKey = (offsetDays: number) => DateTime.utc().plus({ days: offsetDays }).toISODate()
+
+  const availability = async (date: string) => {
+    const res = await api(
+      server.url,
+      `/appointments/availability?serviceId=${A.serviceId}&providerId=${A.providerId}` +
+        `&locationId=${A.locationId}&date=${date}`,
+      { token: frontDesk }
+    )
+    expect(res.status, JSON.stringify(res.body)).toBe(200)
+    return res.body.data.slots as { start: string }[]
+  }
+
+  it('returns nothing on today that the booking endpoint would refuse', async () => {
+    const slots = await availability(dayKey(0))
+    // Exactly the boundary `validateAppointmentWindow` enforces. Asserted as an
+    // invariant rather than a count, because the count depends on the hour the
+    // suite happens to run at.
+    const earliest = Date.now() - 2 * 60_000
+    for (const s of slots) {
+      expect(
+        new Date(s.start).getTime(),
+        `offered ${s.start}, which is in the past`
+      ).toBeGreaterThanOrEqual(earliest)
+    }
+  })
+
+  it('still offers a future day in full, from its first minute', async () => {
+    // Guards against the filter being a blanket drop rather than a comparison
+    // against now: tomorrow's 00:00 slot must survive.
+    const slots = await availability(dayKey(1))
+    expect(slots.length).toBeGreaterThan(0)
+    expect(slots[0]?.start).toBe(`${dayKey(1)}T00:00:00.000Z`)
+  })
+
+  it('offers a past day nothing at all', async () => {
+    expect(await availability(dayKey(-1))).toEqual([])
+  })
+})

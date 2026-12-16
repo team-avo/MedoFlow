@@ -34,7 +34,7 @@ function utcMidnight(dayOffset = 0): string {
   return d.toISOString()
 }
 
-/** 07:00 UTC today: inside the 06:00-21:00 grid, but BEFORE LA's midnight. */
+/** 07:00 UTC today: still today in UTC, but BEFORE LA's midnight. */
 function earlyVisit() {
   const start = new Date(`${utcTodayKey()}T07:00:00.000Z`)
   return {

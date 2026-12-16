@@ -18,7 +18,11 @@ import * as packageUsageService from './packageUsageService'
 import * as membershipService from './membershipService'
 import * as slotHoldService from './slotHoldService'
 import * as availabilityService from './availabilityService'
-import { MIN_APPOINTMENT_DURATION_MINUTES, resolveAppointmentLifecycle } from './schedulingCore'
+import {
+  MIN_APPOINTMENT_DURATION_MINUTES,
+  PAST_BOOKING_TOLERANCE_MINUTES,
+  resolveAppointmentLifecycle,
+} from './schedulingCore'
 
 import stripe from '../config/stripe'
 import {
@@ -108,15 +112,11 @@ const createApiError = (message: string, statusCode: number, code: string): ApiE
 }
 
 /**
- * How far into the past a start time may still be accepted.
- *
- * Not zero, because the client computes `startTime` and then the request has to
- * travel and the transaction has to queue: the front desk's walk-in helper
- * rounds "now" up to the next five minutes, so it is always future at send time,
- * but a slow request should not become a 400. Two minutes absorbs that without
- * being a back-dating loophole.
+ * Re-exported from the pure scheduling layer, which now owns it: the slot
+ * builder has to honour the same tolerance so it never offers a time this
+ * function would refuse. Importers of this path keep working.
  */
-export const PAST_BOOKING_TOLERANCE_MINUTES = 2
+export { PAST_BOOKING_TOLERANCE_MINUTES }
 
 /**
  * Checks that are pure functions of the two times, so they run before any

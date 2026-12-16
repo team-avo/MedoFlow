@@ -7,6 +7,7 @@ import {
 } from '@prisma/client'
 import {
   buildCandidateSlots,
+  dropPastSlots,
   isSlotWithinSchedules,
   rangeOverlaps,
   resolveAppointmentLifecycle,
@@ -213,4 +214,94 @@ describe('isSlotWithinSchedules, as the booking path uses it', () => {
     expect(within('11:00', '11:45', split)).toBe(true)
     expect(within('13:15', '14:00', split)).toBe(true)
   })
+})
+
+/**
+ * A clinic open around the clock stores its day as 00:00-23:59, because 24:00
+ * is not a time of day, and availability rows belong to one weekday each. A
+ * 30-minute walk-in booked at 23:46 therefore ended on a date whose shifts the
+ * check never looked at, and the front desk got 'outside_provider_hours' from
+ * a clinic that never closes. It surfaced as freshClinicNoWebsite failing in
+ * CI for the half hour before midnight in America/Chicago -- the suite books a
+ * walk-in two minutes from now, so it is the one test that reaches this edge.
+ */
+describe('isSlotWithinSchedules across midnight', () => {
+  const tz = 'UTC'
+  const allDay = [{ startTime: '00:00', endTime: '23:59' }]
+  const crossing = (
+    schedules: Array<{ startTime: string; endTime: string }>,
+    next?: typeof allDay
+  ) =>
+    isSlotWithinSchedules({
+      date: '2026-12-16',
+      timezone: tz,
+      start: new Date('2026-12-16T23:46:00.000Z'),
+      end: new Date('2026-12-17T00:16:00.000Z'),
+      schedules,
+      nextDaySchedules: next,
+    })
+
+  it('accepts a visit running past midnight when both days are open all day', () => {
+    expect(crossing(allDay, allDay)).toBe(true)
+  })
+
+  it('refuses it when the clinician does not work the next day', () => {
+    expect(crossing(allDay, [])).toBe(false)
+  })
+
+  it('refuses it when the next day opens later than the visit ends', () => {
+    expect(crossing(allDay, [{ startTime: '09:00', endTime: '17:00' }])).toBe(false)
+  })
+
+  it('refuses it when the caller passes no next day at all, as before', () => {
+    expect(crossing(allDay)).toBe(false)
+  })
+
+  it('still refuses a visit that ends after a day closing before midnight', () => {
+    // 22:00 is a real closing time, not the 23:59 end-of-day sentinel, so the
+    // one-minute bridge must not reach the next day's 00:00 row.
+    expect(crossing([{ startTime: '09:00', endTime: '22:00' }], allDay)).toBe(false)
+  })
+})
+
+// ── P0c: a time that has already passed is not offered ──────────────────────
+// The boundary has to match `validateAppointmentWindow` to the second, because
+// the whole defect was a list advertising times the booking endpoint refused.
+
+test('dropPastSlots keeps a slot inside the latency tolerance and drops one past it', () => {
+  const now = new Date('2026-03-12T15:00:00.000Z')
+  const at = (offsetSeconds: number) => ({
+    start: new Date(now.getTime() + offsetSeconds * 1000).toISOString(),
+  })
+
+  // 119s ago is inside the 2-minute tolerance; 121s ago is outside it. These
+  // are the exact seconds either side of the booking path's refusal.
+  const kept = dropPastSlots([at(-119), at(-121)], now)
+  assert.equal(kept.length, 1)
+  assert.equal(kept[0]?.start, at(-119).start)
+})
+
+test('dropPastSlots keeps a slot starting exactly now, and every future slot', () => {
+  const now = new Date('2026-03-12T15:00:00.000Z')
+  const slots = [
+    { start: '2026-03-12T15:00:00.000Z' },
+    { start: '2026-03-12T15:30:00.000Z' },
+    { start: '2026-03-12T23:30:00.000Z' },
+  ]
+  assert.deepEqual(dropPastSlots(slots, now), slots)
+})
+
+test('dropPastSlots leaves a future day untouched, and empties a past one', () => {
+  const now = new Date('2026-03-12T15:00:00.000Z')
+  const tomorrow = [{ start: '2026-03-13T09:00:00.000Z' }]
+  assert.deepEqual(dropPastSlots(tomorrow, now), tomorrow)
+  assert.deepEqual(dropPastSlots([{ start: '2026-03-11T09:00:00.000Z' }], now), [])
+})
+
+test('dropPastSlots measures the instant, not the clock face, across zones', () => {
+  // 19:00 in New York is 00:30 the NEXT day in Kolkata, but both name one
+  // instant: whether it has passed cannot depend on who is reading the clock.
+  const slot = { start: '2026-03-12T23:00:00.000Z' } // 19:00 EDT / 04:30 IST (+1d)
+  assert.deepEqual(dropPastSlots([slot], new Date('2026-03-12T22:00:00.000Z')), [slot])
+  assert.deepEqual(dropPastSlots([slot], new Date('2026-03-13T00:00:00.000Z')), [])
 })

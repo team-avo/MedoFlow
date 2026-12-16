@@ -7,6 +7,7 @@ import {
   AppCardHeader,
   AppCardTitle,
   AppButton,
+  AppCombobox,
   AppInput,
   AppPageHeader,
   LoadingSkeleton,
@@ -221,6 +222,10 @@ export default function PointOfSalePage() {
   }
 
   const selectedPatient = patients.find((p) => p.id === selectedPatientId)
+  const patientOptions = useMemo(
+    () => patients.map((p) => ({ value: p.id, label: p.name, hint: contactLabel(p.email) })),
+    [patients]
+  )
 
   return (
     // On lg+ we lock to h-screen and use dual internal scroll (desktop app feel).
@@ -351,19 +356,17 @@ export default function PointOfSalePage() {
                 </button>
               )}
             </div>
-            <Select value={selectedPatientId} onValueChange={setSelectedPatientId}>
-              <SelectTrigger className="h-12 rounded-xl bg-white border-slate-200">
-                <SelectValue placeholder="Search or select patient..." />
-              </SelectTrigger>
-              <SelectContent>
-                {patients.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.name}
-                    {contactLabel(p.email) ? ` (${contactLabel(p.email)})` : ''}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {/* This placeholder has always said "Search or select"; until now
+                only the second half was true. */}
+            <AppCombobox
+              aria-label="Patient"
+              options={patientOptions}
+              value={selectedPatientId}
+              onValueChange={setSelectedPatientId}
+              placeholder="Search or select patient..."
+              emptyMessage="No patients match that search."
+              className="[&>input]:h-12 [&>input]:rounded-xl [&>input]:border-slate-200"
+            />
 
             {entitlements && (
               <div className="p-4 bg-primary-50/50 rounded-2xl border border-primary-100 space-y-2 animate-in fade-in">

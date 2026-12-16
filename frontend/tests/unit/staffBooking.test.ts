@@ -35,6 +35,17 @@ describe('walkInStart', () => {
     })
   })
 
+  it('skips a slot that started before the server would accept it', () => {
+    // 14:59 is three minutes before `now`, so the booking endpoint refuses it
+    // with `past_start` -- even though it is still running (it ends at 15:29).
+    // Picking it would turn a walk-in into a 400, so the next slot is taken.
+    const slots = [
+      s('2026-11-12T14:59:00.000Z', '2026-11-12T15:29:00.000Z'),
+      s('2026-11-12T15:30:00.000Z', '2026-11-12T16:00:00.000Z'),
+    ]
+    expect(walkInStart(slots, 30, now).startTime).toBe('2026-11-12T15:30:00.000Z')
+  })
+
   it('with nothing left today, books now (rounded up to 5 minutes) for the service length', () => {
     expect(walkInStart([], 45, now)).toEqual({
       startTime: '2026-11-12T15:05:00.000Z',

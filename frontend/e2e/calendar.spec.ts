@@ -21,7 +21,14 @@ const API = 'http://127.0.0.1:3999/api/v1'
 const DR_STONE = { id: 'prov-e2e-1', firstName: 'Avery', lastName: 'Stone' }
 const DR_OKAFOR = { id: 'prov-e2e-2', firstName: 'Ada', lastName: 'Okafor' }
 
-/** 09:00 UTC today, so every fixture lands inside the visible grid. */
+/**
+ * A time on today's date, in UTC.
+ *
+ * These used to be kept to the middle of the day because the grid only drew
+ * 06:00 to 21:00. It now covers the whole day, so any hour is fair game; the
+ * end-of-day cases are pinned in tests/components/scheduleGrid.test.tsx,
+ * where the offsets can be asserted exactly.
+ */
 const at = (hour: number, minute = 0) => {
   const d = new Date()
   d.setUTCHours(hour, minute, 0, 0)

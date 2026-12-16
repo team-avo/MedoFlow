@@ -23,9 +23,33 @@ import {
 
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const
 
-export const SLOT_START_HOUR = 6
-export const SLOT_END_HOUR = 21
-export const SLOT_INTERVAL_MINUTES = 30
+/**
+ * The grid covers the whole day, every day.
+ *
+ * It used to run 06:00 to 21:00, which quietly lost both ends: a 05:00 visit
+ * was clamped onto the 6 AM row by the `Math.max(0, ...)` below, and anything
+ * after 21:00 was drawn past the last row and clipped by the overlay's
+ * `overflow-hidden`. In both cases the visit WAS fetched -- the windows have
+ * always been true midnights -- and then hidden by the grid. Covering 00:00 to
+ * 24:00 does not paper over those two bugs, it puts them out of reach: there
+ * is no longer any hour for a visit to fall outside.
+ */
+export const DAY_START_HOUR = 0
+export const DAY_END_HOUR = 24
+
+/**
+ * The hours the grid shades as "the working day" and opens scrolled to.
+ *
+ * PRESENTATION ONLY. This is not the clinic's hours and must never be read as
+ * them: real working hours are per provider per weekday, live on the server
+ * (ProviderAvailability), and are what the booking path enforces when it
+ * refuses a time with `outside_provider_hours`. The frontend has no clinic
+ * opening-hours source at all, so these two numbers exist to point the eye at
+ * the middle of the day, nothing more. Booking outside them is perfectly
+ * legal and must keep drawing normally.
+ */
+export const WORKING_START_HOUR = 7
+export const WORKING_END_HOUR = 19
 
 /**
  * The fetch window for the week containing `dateKey`: Monday 00:00 up to, but
@@ -79,45 +103,59 @@ export function formatDayLabel(dateKey: string): string {
 }
 
 /**
- * The grid's row labels: one entry per half hour, labelled on the hour only.
+ * The grid's rows: one per hour of the day, each labelled.
  *
  * Returned as plain clock fields rather than Dates so no caller can format them
  * through the runtime's local zone. The grid's rows are clock positions in the
  * display zone, not instants.
+ *
+ * One row per hour rather than per half hour is what lets the grid show
+ * twenty-four hours in the height the old one spent on fifteen. The half hour
+ * is still drawn, as a hairline inside the row, because a row is tall enough
+ * to hold one.
  */
 export interface TimeSlot {
   hour: number
   minute: number
-  /** "6 AM" on the hour, empty on the half hour. */
+  /** "6 AM", "12 PM", "11 PM". */
   label: string
 }
 
 export function getTimeSlots(): TimeSlot[] {
   const slots: TimeSlot[] = []
-  for (let h = SLOT_START_HOUR; h < SLOT_END_HOUR; h++) {
-    for (let m = 0; m < 60; m += SLOT_INTERVAL_MINUTES) {
-      slots.push({
-        hour: h,
-        minute: m,
-        label: m === 0 ? `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}` : '',
-      })
-    }
+  for (let h = DAY_START_HOUR; h < DAY_END_HOUR; h++) {
+    slots.push({
+      hour: h,
+      minute: 0,
+      label: `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`,
+    })
   }
   return slots
 }
 
+/**
+ * Where a visit sits on the grid, in MINUTES from midnight.
+ *
+ * Minutes, not rows: the caller multiplies by its own pixels-per-minute, so
+ * the row height and the day's span can change without either knowing about
+ * the other. While this returned fractional 30-minute slots, the two were
+ * welded together and neither could move.
+ */
 export function getAppointmentPosition(
   startTime: string,
   endTime: string
-): { top: number; height: number } {
+): { topMinutes: number; durationMinutes: number } {
   const start = typeof startTime === 'string' ? parseISO(startTime) : new Date(startTime)
   const end = typeof endTime === 'string' ? parseISO(endTime) : new Date(endTime)
   // Clock time in the display zone (lib/timezone), not the runtime's local zone.
   const { hour, minute } = zonedParts(start)
-  const minutesFromGridStart = hour * 60 + minute - SLOT_START_HOUR * 60
-  const top = Math.max(0, minutesFromGridStart / SLOT_INTERVAL_MINUTES)
-  const height = Math.max(1, differenceInMinutes(end, start) / SLOT_INTERVAL_MINUTES)
-  return { top, height }
+  // Max(0) is now a guard against a malformed time, not a clamp that hides an
+  // early visit: with DAY_START_HOUR at midnight it cannot fire for a real one.
+  const topMinutes = Math.max(0, hour * 60 + minute - DAY_START_HOUR * 60)
+  // A floor of fifteen minutes, so a zero-length or five-minute visit is still
+  // a block the eye can find and the pointer can hit.
+  const durationMinutes = Math.max(15, differenceInMinutes(end, start))
+  return { topMinutes, durationMinutes }
 }
 
 // ---------------------------------------------------------------------------
