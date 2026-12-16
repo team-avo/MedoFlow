@@ -16,6 +16,8 @@ import {
   formatTime,
   formatTimeRange,
   getDisplayTimeZone,
+  resetActiveDisplayTimeZone,
+  setActiveDisplayTimeZone,
   systemTimeZone,
   zonedParts,
 } from '@/lib/timezone'
@@ -24,6 +26,7 @@ const SLOT = '2026-10-26T15:00:00.000Z' // 08:00 Los Angeles, 20:30 Kolkata
 
 afterEach(() => {
   vi.unstubAllEnvs()
+  resetActiveDisplayTimeZone()
 })
 
 describe('getDisplayTimeZone', () => {
@@ -111,5 +114,27 @@ describe('date keys (clinic calendar days) never shift with the zone', () => {
     expect(formatDateKey('2026-10-26', { weekday: 'short', day: 'numeric' })).toBe('26 Mon')
     expect(addDaysToDateKey('2026-10-31', 1)).toBe('2026-11-01')
     expect(addDaysToDateKey('2026-03-08', 1)).toBe('2026-03-09') // US DST change
+  })
+})
+
+describe('the active zone the F20 provider sets', () => {
+  it('wins over the env var, and clearing it hands the env var back', () => {
+    vi.stubEnv('NEXT_PUBLIC_DISPLAY_TIMEZONE', 'Asia/Kolkata')
+    expect(getDisplayTimeZone()).toBe('Asia/Kolkata')
+
+    setActiveDisplayTimeZone('America/Chicago')
+    expect(getDisplayTimeZone()).toBe('America/Chicago')
+    // And the formatters follow it, which is the whole point: none of the 55
+    // call sites was changed.
+    expect(formatTime(SLOT)).toBe('10:00 AM')
+
+    setActiveDisplayTimeZone(null)
+    expect(getDisplayTimeZone()).toBe('Asia/Kolkata')
+  })
+
+  it('refuses a zone that is not a zone rather than printing nonsense', () => {
+    vi.stubEnv('NEXT_PUBLIC_DISPLAY_TIMEZONE', 'Asia/Kolkata')
+    setActiveDisplayTimeZone('Mars/Olympus_Mons')
+    expect(getDisplayTimeZone()).toBe('Asia/Kolkata')
   })
 })

@@ -427,6 +427,11 @@ model Clinic {
   /// F1: the consultation room stays locked until the patient's onboarding
   /// form is complete. On by default; a clinic may relax it.
   requireOnboardingForm Boolean  @default(true)
+  /// F20: the zone the clinic's own day is read in, and the default every
+  /// staff screen prints times in. Null means "fall back to the launch
+  /// location", which is where existing clinics started; Location.timezone
+  /// stays the authority for what hours a location actually keeps.
+  timezone              String?
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 

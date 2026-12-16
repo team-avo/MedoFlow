@@ -25,11 +25,50 @@ export function systemTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 }
 
-/** The configured zone if valid, otherwise the system zone. */
+/**
+ * F20: the zone in force right now, set by DisplayTimeZoneProvider from the
+ * clinic's own zone and the viewer's choice.
+ *
+ * Module-level rather than a hook, because 33 files make about 55 calls into
+ * the formatters below and rewriting every one of them into a hook would be a
+ * far larger and riskier change than the feature asks for. They re-read this
+ * on the next render, which the provider forces.
+ *
+ * **Client only.** On the server this stays null for the life of the process:
+ * one module-level zone shared between concurrent requests would print one
+ * clinic's times in another clinic's zone. The server therefore keeps the
+ * env-or-system behaviour below, and the provider applies the real zone after
+ * mount, which also keeps the first client render identical to the server's
+ * and so cannot produce a hydration mismatch.
+ */
+let activeDisplayTimeZone: string | null = null
+
+export function setActiveDisplayTimeZone(tz: string | null): void {
+  if (typeof window === 'undefined') return
+  activeDisplayTimeZone = tz && isValidTimeZone(tz) ? tz : null
+}
+
+/** The active zone, else the configured one if valid, else the system zone. */
 export function getDisplayTimeZone(): string {
+  if (activeDisplayTimeZone) return activeDisplayTimeZone
   const configured = process.env.NEXT_PUBLIC_DISPLAY_TIMEZONE?.trim()
   if (configured && isValidTimeZone(configured)) return configured
   return systemTimeZone()
+}
+
+/** For tests and for the provider's own teardown. */
+export function resetActiveDisplayTimeZone(): void {
+  activeDisplayTimeZone = null
+}
+
+/** A short zone marker, e.g. "CST" or "IST", for labelling a column of times. */
+export function displayTimeZoneAbbreviation(at: Date = new Date()): string {
+  const timeZone = getDisplayTimeZone()
+  return (
+    new Intl.DateTimeFormat(DISPLAY_LOCALE, { timeZone, timeZoneName: 'short' })
+      .formatToParts(at)
+      .find((p) => p.type === 'timeZoneName')?.value || timeZone
+  )
 }
 
 /**

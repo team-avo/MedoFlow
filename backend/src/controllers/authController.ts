@@ -143,6 +143,17 @@ const issueSessionAndRespond = async (
         select: {
           id: true,
           name: true,
+          // F20: the zone every staff screen reads the clinic's day in. It
+          // travels with the session so the first render of a dashboard
+          // already knows it: fetching it separately would print one screen
+          // of times in the reader's own zone and then move them.
+          timezone: true,
+          locations: {
+            where: { isActive: true },
+            orderBy: { createdAt: 'asc' },
+            take: 1,
+            select: { timezone: true },
+          },
           tenant: {
             select: {
               id: true,
@@ -633,6 +644,14 @@ export const me = asyncHandler(
           select: {
             id: true,
             name: true,
+            // F20, as above: the session carries the clinic's zone.
+            timezone: true,
+            locations: {
+              where: { isActive: true },
+              orderBy: { createdAt: 'asc' },
+              take: 1,
+              select: { timezone: true },
+            },
             tenant: {
               select: {
                 id: true,

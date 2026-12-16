@@ -65,6 +65,17 @@ export const clinicUpdateSchema = {
       email: emailSchema.optional(),
       /** F1: lock the consultation room until the patient's onboarding form is done. */
       requireOnboardingForm: z.boolean().optional(),
+      /**
+       * F20: the zone staff screens read the clinic's day in. Validated the
+       * same way locationPatchSchema validates its own, so a typo cannot make
+       * every printed time fall back silently.
+       */
+      timezone: z
+        .string()
+        .trim()
+        .min(1, 'Timezone is required')
+        .refine((tz) => IANAZone.isValidZone(tz), 'Choose a timezone')
+        .optional(),
     })
     .refine((value) => Object.keys(value).length > 0, {
       message: 'At least one field must be provided',

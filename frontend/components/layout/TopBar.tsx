@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { NotificationBell } from '@/components/layout/NotificationBell'
+import { TimeZoneSwitcher } from '@/components/layout/TimeZoneSwitcher'
 import { UserAvatar } from '@/components/common/UserAvatar'
 import { cn } from '@/lib/utils'
 import { useQuery } from '@tanstack/react-query'
@@ -228,6 +229,13 @@ export function TopBar({ onOpenMobileNav, onRestartTour }: TopBarProps) {
             )}
           </div>
         )}
+
+        {/* F20: which zone these times are in. Staff only: a patient reads
+            their own appointments in their own zone, which the portal already
+            labels, and giving them a clinic-time option would be offering to
+            confuse them. Hidden on the narrowest screens, where the header
+            has room for the bell and the avatar and nothing else. */}
+        {user?.clinicId && user.role !== 'PATIENT' && <TimeZoneSwitcher />}
 
         {user?.clinicId && user.role !== 'PATIENT' && <NotificationBell />}
 
