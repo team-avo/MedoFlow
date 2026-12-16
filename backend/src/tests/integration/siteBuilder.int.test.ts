@@ -175,6 +175,9 @@ describe('B8.1 pages: tenant-scoped, audited, role-gated', () => {
   it('refuses reserved slugs, duplicates and invalid sections', async () => {
     const bad = [
       { slug: 'dashboard', title: 'x' },
+      // Reserved on 2026-12-17 so a clinic page cannot shadow the patient
+      // terms, which a patient reaches on this very host.
+      { slug: 'patient', title: 'x' },
       { slug: 'about-team', title: 'dup' },
       { slug: 'Bad Slug', title: 'x' },
       {

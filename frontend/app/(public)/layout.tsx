@@ -46,6 +46,9 @@ function isClinicSite(pathname: string | null, search: URLSearchParams | null): 
   // F1: a patient's form link and their pre-visit forms are private, focused
   // pages: no marketing nav, sign-up offers, store or newsletter around them.
   if (pathname === '/forms/open' || pathname.startsWith('/intake/')) return true
+  // The patient terms are reached from those forms, often on a clinic's own
+  // domain, so the same reasoning applies: no marketing nav or newsletter.
+  if (pathname.startsWith('/patient/')) return true
   if (pathname === '/checkout' && search?.get('clinic')) return true
   return false
 }

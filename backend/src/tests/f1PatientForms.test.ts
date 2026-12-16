@@ -291,9 +291,13 @@ describe('stampConsentWording (F9)', () => {
   })
 })
 
-// ── F9: terms blocks ────────────────────────────────────────────────────────
+// ── The withdrawn terms block ───────────────────────────────────────────────
 
-describe('terms blocks (F9)', () => {
+describe('a terms block is no longer a field type', () => {
+  // F9 added a read-only `terms` type for clinic-written terms (H1). It was
+  // withdrawn on 2026-12-17: the patient terms are the same for every clinic
+  // and live on one page the onboarding form links to. A migration stripped
+  // the blocks already saved, so nothing should accept one again.
   const terms = {
     id: 'clinicTerms',
     type: 'terms',
@@ -301,19 +305,26 @@ describe('terms blocks (F9)', () => {
     content: 'A paragraph the patient reads.',
   }
   const question = { id: 'allergies', type: 'text', label: 'Any allergies?', required: true }
-  const fields = [terms, question] as never
 
-  it('is never required and never asked about', () => {
-    expect(answerProblems(fields, { allergies: 'none' })).toEqual([])
+  it('is rejected by the template schema', () => {
+    const result = formTemplateCreateSchema.safeParse({
+      name: 'Onboarding',
+      scope: 'CLINIC',
+      fields: [terms, question],
+    })
+    expect(result.success).toBe(false)
   })
 
-  it('cannot be answered', () => {
-    expect(answerProblems(fields, { allergies: 'none', clinicTerms: 'ok' })).toEqual([
-      'Unknown field "clinicTerms"',
-    ])
-  })
-
-  it('does not excuse a real question after it', () => {
-    expect(answerProblems(fields, {})).toEqual(['Any allergies? is required'])
+  it('drops a body field a stale builder tab still sends', () => {
+    // `formField` is not strict, so `content` is stripped rather than
+    // refused. That is the kinder failure: a browser tab opened before this
+    // change can still save the form, and the key simply does not survive.
+    const result = formTemplateCreateSchema.safeParse({
+      name: 'Onboarding',
+      scope: 'CLINIC',
+      fields: [{ ...question, content: 'A paragraph the patient reads.' }],
+    })
+    expect(result.success).toBe(true)
+    expect(result.success && result.data.fields[0]).not.toHaveProperty('content')
   })
 })

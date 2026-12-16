@@ -30,8 +30,6 @@ export const LIMITS = {
   fieldLabelMax: 200,
   optionsMax: 100,
   answerMax: 5000,
-  /** F9: the body of a terms block, which a patient reads rather than answers. */
-  fieldContentMax: 5000,
 } as const
 
 const id = z.string().trim().min(1).max(LIMITS.idMax)
@@ -103,19 +101,13 @@ export const prescriptionCreateSchema = z
 
 // ── Intake form templates ──────────────────────────────────────────────────
 
-export const FORM_FIELD_TYPES = [
-  'text',
-  'textarea',
-  'number',
-  'checkbox',
-  'select',
-  /**
-   * F9 (H2): a block of text the patient reads and does not answer. Its `label`
-   * is a short heading; the body lives in `content`, which only this type has.
-   * No answer is ever stored for it, and answering one is rejected.
-   */
-  'terms',
-] as const
+/**
+ * Every field is a question. F9 briefly added a read-only `terms` type for
+ * clinic-written terms (H1); that was withdrawn on 2026-12-17 in favour of one
+ * static page at /patient/terms-and-conditions, which the onboarding form
+ * links to. A migration stripped the blocks that had been saved.
+ */
+export const FORM_FIELD_TYPES = ['text', 'textarea', 'number', 'checkbox', 'select'] as const
 
 /**
  * A conditional follow-up (CTO-21): when a yes/no question is answered Yes
@@ -172,8 +164,6 @@ const formField = z
       .max(LIMITS.optionsMax)
       .optional(),
     followUp: followUpSchema.optional(),
-    /** F9: the body of a terms block. Only a terms block has one. */
-    content: z.string().trim().min(1).max(LIMITS.fieldContentMax).optional(),
   })
   .refine((f) => f.type !== 'select' || (f.options?.length ?? 0) > 0, {
     message: 'A select field needs at least one option',
@@ -183,31 +173,12 @@ const formField = z
     message: 'A follow-up needs a checkbox or a select with a "yes" option',
     path: ['followUp'],
   })
-  .refine((f) => f.type !== 'terms' || (f.content?.trim().length ?? 0) > 0, {
-    message: 'A terms block needs its text',
-    path: ['content'],
-  })
-  .refine((f) => f.type === 'terms' || f.content === undefined, {
-    message: 'Only a terms block has text',
-    path: ['content'],
-  })
-  .refine(
-    (f) =>
-      f.type !== 'terms' ||
-      (!f.required && f.placeholder === undefined && !f.options && !f.followUp),
-    {
-      message: 'A terms block is read-only: it takes no answer',
-      path: ['type'],
-    }
-  )
 
 const formFields = z
   .array(formField)
   .min(1, 'A form needs at least one field')
   .max(LIMITS.templateFieldsMax)
   .refine((fs) => new Set(fs.map((f) => f.id)).size === fs.length, 'Field ids must be unique')
-  // F9: terms blocks take no answer, so a form made only of them asks nothing.
-  .refine((fs) => fs.some((f) => f.type !== 'terms'), 'A form needs at least one question')
 
 const scope = z.enum(['CLINIC', 'DISCIPLINE', 'SERVICE'])
 
@@ -465,21 +436,18 @@ export type FormAnswers = Record<string, string | number | boolean | null | Foll
  */
 export function answerProblems(fields: FormFieldDefinition[], answers: FormAnswers): string[] {
   const problems: string[] = []
-  // F9: a terms block's id is deliberately NOT known, so answering one is
-  // rejected. Nor is the consent-wording snapshot key: a client must never be
-  // able to supply it. The server stamps that key AFTER validation, in
-  // formService.submitResponse, so a stored response legitimately carries a key
-  // this function would reject. That is safe only because nothing ever
-  // re-validates a stored FormResponse; a future job that did would fail every
-  // onboarding response ever submitted.
-  const known = new Set(fields.filter((f) => f.type !== 'terms').map((f) => f.id))
+  // F9: the consent-wording snapshot key is deliberately NOT known, because a
+  // client must never be able to supply it. The server stamps that key AFTER
+  // validation, in formService.submitResponse, so a stored response
+  // legitimately carries a key this function would reject. That is safe only
+  // because nothing ever re-validates a stored FormResponse; a future job that
+  // did would fail every onboarding response ever submitted.
+  const known = new Set(fields.map((f) => f.id))
   for (const f of fields) if (f.followUp) known.add(`${f.id}${FOLLOW_UP_SUFFIX}`)
   for (const key of Object.keys(answers)) {
     if (!known.has(key)) problems.push(`Unknown field "${key}"`)
   }
   for (const f of fields) {
-    // Nothing is ever asked of a terms block, so nothing can be wrong with it.
-    if (f.type === 'terms') continue
     if (f.followUp) problems.push(...followUpProblems(f, answers))
     const v = answers[f.id]
     const empty = v === undefined || v === null || v === ''

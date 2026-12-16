@@ -63,6 +63,7 @@ function OnboardingForm() {
       <DynamicFormRenderer
         template={data.template}
         patientId={user.id}
+        showTermsAgreement
         onComplete={async () => {
           await queryClient.invalidateQueries({ queryKey: ['myOnboarding'] })
           router.push('/account')

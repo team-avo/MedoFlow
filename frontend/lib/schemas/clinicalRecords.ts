@@ -24,8 +24,6 @@ export const LIMITS = {
   fieldLabelMax: 200,
   optionsMax: 100,
   answerMax: 5000,
-  /** F9: the body of a terms block, which a patient reads rather than answers. */
-  fieldContentMax: 5000,
 } as const
 
 const id = z.string().trim().min(1).max(LIMITS.idMax)
@@ -123,15 +121,12 @@ export const prescriptionFormSchema = z.object({ notes: prescriptionNotes })
 
 // ── Intake form templates ──────────────────────────────────────────────────
 
-export const FORM_FIELD_TYPES = [
-  'text',
-  'textarea',
-  'number',
-  'checkbox',
-  'select',
-  /** F9 (H2): read-only text. Heading in `label`, body in `content`. */
-  'terms',
-] as const
+/**
+ * Every field is a question. F9's read-only `terms` type was withdrawn on
+ * 2026-12-17: the terms are the same for every clinic and live on one page at
+ * /patient/terms-and-conditions, which the onboarding form links to.
+ */
+export const FORM_FIELD_TYPES = ['text', 'textarea', 'number', 'checkbox', 'select'] as const
 
 /**
  * CTO-21: a conditional follow-up on a yes/no question. When it's answered
@@ -190,8 +185,6 @@ export const formFieldSchema = z
       .max(LIMITS.optionsMax)
       .optional(),
     followUp: followUpSchema.optional(),
-    /** F9: the body of a terms block. Only a terms block has one. */
-    content: z.string().trim().min(1).max(LIMITS.fieldContentMax).optional(),
   })
   .refine((f) => f.type !== 'select' || (f.options?.length ?? 0) > 0, {
     message: 'A select field needs at least one option',
@@ -201,31 +194,12 @@ export const formFieldSchema = z
     message: 'A follow-up needs a checkbox or a select with a "yes" option',
     path: ['followUp'],
   })
-  .refine((f) => f.type !== 'terms' || (f.content?.trim().length ?? 0) > 0, {
-    message: 'A terms block needs its text',
-    path: ['content'],
-  })
-  .refine((f) => f.type === 'terms' || f.content === undefined, {
-    message: 'Only a terms block has text',
-    path: ['content'],
-  })
-  .refine(
-    (f) =>
-      f.type !== 'terms' ||
-      (!f.required && f.placeholder === undefined && !f.options && !f.followUp),
-    {
-      message: 'A terms block is read-only: it takes no answer',
-      path: ['type'],
-    }
-  )
 
 const formFields = z
   .array(formFieldSchema)
   .min(1, 'A form needs at least one field')
   .max(LIMITS.templateFieldsMax)
   .refine((fs) => new Set(fs.map((f) => f.id)).size === fs.length, 'Field ids must be unique')
-  // F9: terms blocks take no answer, so a form made only of them asks nothing.
-  .refine((fs) => fs.some((f) => f.type !== 'terms'), 'A form needs at least one question')
 
 const scopeTargets = (t: {
   scope?: 'CLINIC' | 'DISCIPLINE' | 'SERVICE'
@@ -375,9 +349,6 @@ const requiredError = (issue: { input?: unknown }) =>
 export function buildAnswersSchema(fields: FormFieldDefinition[]) {
   const shape: Record<string, z.ZodTypeAny> = {}
   for (const f of fields) {
-    // F9: a terms block has no control and no answer. Without this the final
-    // `else` below would make it a required text answer the patient cannot fill.
-    if (f.type === 'terms') continue
     if (f.type === 'checkbox') {
       shape[f.id] = f.required
         ? z.boolean().refine((v) => v === true, 'Required')
