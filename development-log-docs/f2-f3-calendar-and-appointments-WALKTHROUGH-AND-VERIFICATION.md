@@ -1064,3 +1064,252 @@ opens 00:00-23:59 on all seven weekdays.
 the display zone stubbed, so it holds whatever zone the runner is in, and
 states the defect as the two dates that disagreed: 19:00Z on the 14th is still
 the 14th in New York and already the 15th in Kolkata.
+
+## 13. The calendar redesign and the one-field patient picker
+
+Branch `ui-calendar-and-patient-picker`, off `development`. Both items came
+from looking at the running app, not from a failing test.
+
+### 13.1 The grid now covers the whole day
+
+It ran `06:00` to `21:00` and lost both ends:
+
+| Visit | What happened                                           | Why                                                                           |
+| ----- | ------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| 05:00 | drawn at 6 AM, indistinguishable from a real 6 AM visit | `Math.max(0, ...)` clamped the offset to the top row                          |
+| 22:00 | not drawn at all                                        | positioned past the last row, then clipped by the overlay's `overflow-hidden` |
+
+Both were **fetched**: `getDayRange`/`getWeekRange` have always returned true
+midnights, so the grid was hiding data the page already had. The range is now
+`00:00`-`24:00`, which leaves those two cases nowhere to happen rather than
+patching them.
+
+Rows are hourly rather than half-hourly, which is where the height for the
+extra nine hours comes from, and positions moved from fractional 30-minute
+slots to **minutes**, so the day's span and the row height stopped being
+welded together.
+
+**`ROW_HEIGHT_PX = 96` is not a free choice.** It is the number that leaves a
+30-minute block with the same **32px** of text it had before (`96/2`, less a
+4px gap, less `p-1.5`). That 32px is what keeps the clinician's name on a short
+block, and losing it is exactly the defect that raised the old per-half-hour
+constant from 48 to 56 in section 12. Shrinking the rows to fit more hours
+would have re-opened it.
+
+The grid had no height cap, so the **page** grew to 1740px and the last visit
+of the day sat against the bottom of the card. `ScheduleScroller` bounds it and
+opens it on the earlier of the working day and the first visit on screen,
+because a 24-hour grid left alone opens on an empty midnight. `DayPeekCard`
+needed that more than the calendar page did: its 320px window would otherwise
+have shown five hours of empty rows above the first visit.
+
+**"For all the roles" needed no per-role work.** `/dashboard/calendar` is one
+route for PROVIDER, SUPER_ADMIN, FRONT_DESK and STAFF, and with `DayPeekCard`
+that is the complete set of two render sites. PATIENT has no grid at all, and
+the dashboard cards are lists.
+
+Also in the redesign: a day column is 150px rather than 120, because two visits
+at one time split it and at 120 each lane truncated "Petunia" to "PETU"; a
+dashed half-hour line inside each row; the working day shaded; and a
+current-time line.
+
+> The shading is **presentation only**. There is no clinic opening-hours source
+> on the frontend at all: real working hours are per provider per weekday, live
+> in `ProviderAvailability`, and are what the booking path enforces when it
+> answers `outside_provider_hours`. Booking outside the shaded band is legal
+> and must keep drawing normally. The two constants exist to point the eye at
+> the middle of the day.
+
+The current-time line reads the clinic's zone, not the browser's. Reading the
+browser's would have been the same mistake this grid has now been rebuilt twice
+to avoid.
+
+### 13.2 One field to pick a patient
+
+The New Appointment dialog had a search box beside a dropdown, so typing
+filtered a list nobody could see: the results lived inside a closed `<select>`.
+The match count and the auto-select on a sole match, both added in section 12,
+were compensating for that invisibility; with the list on screen they would now
+narrate something already visible, so both are gone.
+
+`AppCombobox` is hand-rolled on an `<input>` plus a `role="listbox"`. The repo
+had no combobox primitive and `cmdk`, `downshift` and
+`@radix-ui/react-popover` are all absent, so the alternative was a new
+dependency for one control. It is used in all three places that pick a patient:
+the New Appointment dialog, the Recurring Series dialog (which had a dropdown
+with **no search at all**) and the front-desk till (whose placeholder read
+"Search or select patient..." and offered only the second half).
+
+Two details worth knowing before editing it: options commit on `mouseDown`,
+because the input's blur would otherwise close the list before a click landed;
+and `Escape` stops propagating, or it closes the surrounding dialog and the
+user loses the whole form to a keystroke meant for the list. The closed list is
+hidden with the HTML **attribute**, not a `hidden` class, which is only a class
+until a stylesheet says otherwise: with Tailwind alone the options stayed in
+the accessibility tree while the list looked shut.
+
+`e2e/helpers.ts` gained `pickFromCombobox`, because `selectOption()` only
+drives a native `<select>`. It types before clicking, so the specs exercise the
+filtering rather than just the picking.
+
+### 13.3 Verification
+
+CI **no longer runs the browser e2e suite** (disabled on `development` in
+`300837d` to cut the gate from about twelve minutes), so for a change of this
+shape the suite has to be run locally. Figures are in the pull request.
+
+`tests/unit/calendarPosition.test.ts` is new: `getAppointmentPosition` had no
+unit test, and its contract was enforced only indirectly through the `calc(...)`
+strings in the component test, which pin the horizontal lanes and say nothing
+about the vertical. That gap is how a grid could clamp a 5 AM visit and clip a
+10 PM one for months with every test green. The component test now pins both
+offsets exactly, rather than merely asserting the blocks are drawn: the old
+geometry gave a clamped 5:30 visit a 4px offset, so "not at the top" would have
+passed while the visit was drawn half an hour late.
+
+---
+
+## 14. P0c: only offering times that can be used
+
+Same branch, added after section 13 landed. From Khush's Dec 14 demo (G2),
+raised again on Dec 15 (H7): "it's still showing previous time."
+
+### 14.1 What was wrong
+
+Opening **New appointment at 22:35 still listed the 09:00 slot**. No layer
+filtered a slot against the clock: `buildCandidateSlots` takes no `now` at all.
+The booking endpoint, meanwhile, refuses that slot with a 400 `past_start`
+(added in PR #34). So the list and the refusal disagreed, and the user found
+out only after choosing.
+
+### 14.2 Where the filter went, and why not somewhere easier
+
+Into **`computeProviderDaySlots`** (`services/availabilityService.ts`), which
+already receives `now` for hold expiry and sits under every path to a bookable
+slot. The obvious alternative, the shared resolver in `publicController`, is
+only **one of five** callers:
+
+| Caller                                           | Covered by the controller? |
+| ------------------------------------------------ | -------------------------- |
+| `publicController` (public + staff availability) | yes                        |
+| `voiceAgentService`                              | no                         |
+| `followUpProposalService`                        | no                         |
+| `slotHoldService`                                | no                         |
+| `availabilityController`                         | no                         |
+
+The voice agent is the one that matters: `checkAvailability` defaults to today
+and then takes the four **earliest** slots, so a patient phoning at 16:00 was
+read this morning's times down the phone and then refused when they chose one.
+
+`buildCandidateSlots` stays a pure function of its arguments.
+`PAST_BOOKING_TOLERANCE_MINUTES` moved to `schedulingCore`, the pure layer, and
+is re-exported from `appointmentService` so existing imports still resolve. The
+offer and the refusal now read one constant, which is the point of moving it.
+
+The boundary is on `start`, not `end`. A slot half elapsed is a past
+appointment, not a shorter one, and `end` would have kept offering times the
+booking endpoint refuses, which is the defect restated.
+
+`legacyAvailability.ts` mirrors the filter. It is the reference implementation
+`scheduling.int.test.ts` diffs the set-based rewrite against; its windows start
+tomorrow, so it would agree either way today, and would stop agreeing the day
+someone widens a window to include today.
+
+### 14.3 What was deliberately not done
+
+**Cross-day slots are untouched.** A New York evening seen from India keeps the
+"· Wed 17 Dec" suffix `formatSlotTime` adds rather than being dropped: it is
+genuinely bookable, and hiding it would punish a remote viewer for their own
+calendar turning over. "Don't show the next day's slots" is read as "don't pad
+today's thin list with tomorrow's", which the single-date endpoint already does.
+
+**`FollowUpPanel` keeps its own markup.** It is a fourth staff slot picker; its
+backing endpoint is fixed by the filter, since it runs through
+`computeProviderDaySlots` like everything else. Four pickers, three converted.
+
+### 14.4 The slot picker itself
+
+Three dialogs each rendered their own near-identical grid of every slot
+returned, with no grouping and no cap. A provider on 30-minute steps across an
+eight-hour shift is sixteen buttons; "any clinician" multiplies that by
+clinician count, because slots are per-provider and are **not** de-duplicated
+by start time.
+
+`components/ui-system/SlotPicker.tsx` now serves New appointment, Recurring
+series and Reschedule, splitting the day into Morning / Afternoon / Evening.
+The hour is read with `zonedParts`, in the **display zone**, never
+`Date.getHours()`. Evening starts at 17:00: in a clinic the 5pm slot is the
+archetypal after-work appointment, and an 18:00 cut files that whole run under
+"Afternoon", which is the one grouping a receptionist would read as wrong.
+
+A band can hold another date's slots, for the cross-day reason above. It is
+documented on the component so it is not later read as a bug and "fixed".
+
+Four details are load-bearing for the Playwright specs, and are commented in
+place:
+
+- each slot button's only child is its time text, because three specs match the
+  accessible name with `exact: true`;
+- the band label is a **sibling**, reaching assistive tech through `aria-label`
+  on a `role="group"`, which also leaves the callers' own `<legend>Time</legend>`
+  as the field label and keeps axe's heading-order rule out of it;
+- column counts are a static lookup, never `grid-cols-${n}`;
+- the height cap is an **inline style**. Both for the reason recorded in
+  `1bee46b` in this same PR: a class the Tailwind scanner cannot see never
+  reaches the stylesheet, and a cap that silently fails to apply hands back the
+  unbounded list it exists to prevent.
+
+The shared component standardises on the `brand-*` tokens, so the selected-slot
+colour in Recurring series and Reschedule moves from teal `primary-*` to the
+clinic's theme colour.
+
+Fixed in passing: New appointment keyed slots on the start alone, so two
+clinicians offering the same time collapsed into one button; and its empty
+state promised "Walk-in, now still books today" on **any** date, including one
+three weeks out, where `pickWalkInNow` silently resets the date to today.
+
+### 14.5 Verification
+
+Driven against a running stack in `America/New_York` at **15:24 local**: today
+returned exactly one slot (16:00, the 15:30 being blocked by a seeded visit),
+tomorrow the full day from 09:00, a past date nothing at all. All three dialogs
+inspected by eye. With an all-day provider the New appointment list caps at
+300px over 572px of content and scrolls with **Book appointment still in
+view**, which was the specific risk in capping a list inside a dialog that
+itself already scrolls.
+
+`dropPastSlots` is unit-tested on the exact seconds either side of the
+tolerance; `scheduling.int.test.ts` covers the endpoint, so the test fails if
+the filter is ever unwired rather than merely wrong. The Playwright scheduling
+mock deliberately does **not** mirror the filter, and says so: `booking.spec.ts`
+asks for `today()` against fixed 09:00 labels, so a faithful mock would make
+those specs pass or fail by the hour of the run.
+
+### 14.6 The unauthenticated provider-availability route, removed
+
+`GET /providers/:id/availability` was dead code **and** a hole. It was mounted
+at `routes/providers.ts:21`, **before** `router.use(protect)`, ran under
+`withTenantBypass('public:provider_availability')`, and never called
+`assertClinicLive`. So an anonymous caller holding a provider id could read
+that provider's open schedule, with no account and no go-live gate, which is
+the gate `/public/availability` exists to apply.
+
+Nothing called it: the patient flows use `GET /public/availability`, staff use
+`GET /appointments/availability`, and `availabilityApi.ts` only ever POSTs or
+PUTs to `/providers/:id/availability` to manage hours. It was not a considered
+public API either; it arrived inside the large multi-phase commit `e1a296c`.
+
+So the route and its `getProviderAvailability` handler are **deleted** rather
+than moved behind `protect`, which would have left a second, subtly different
+slot path alive for no caller. `prisma` and `withTenantBypass` are no longer
+imported by that controller at all, and `routes/providers.ts` now says in a
+comment that everything in it is authenticated.
+
+It is pinned by the `publicSurface()` table in `clinicOnboarding.int.test.ts`,
+the function a future change extends when adding a public surface. The route
+answers **401**, not 404: it is no longer a public surface, so approving the
+clinic does not open it either, which is asserted separately.
+
+Checked by restoring the route and re-running: the live-clinic case returned
+**200 to an anonymous caller** with a real provider's slots. That is the leak,
+and it is what the new assertion catches.

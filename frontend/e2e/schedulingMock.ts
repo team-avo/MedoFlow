@@ -182,6 +182,15 @@ export async function installSchedulingMock(
       makeAppointment({ providerId, startTime, patientId: 'someone-else', status: 'CONFIRMED' })
     )
   }
+  /**
+   * Note: unlike the real server, this deliberately does NOT drop slots that
+   * have already started (P0c, `computeProviderDaySlots`). `booking.spec.ts`
+   * asks for `today()` and asserts on the fixed 09:00/09:30 labels, so a
+   * faithful mock would make those specs pass or fail by the hour of the run.
+   * The filter is covered where it lives: `dropPastSlots` unit tests and the
+   * endpoint-level cases in `scheduling.int.test.ts`. Anything asserting on
+   * which times are OFFERED belongs there, not here.
+   */
   const slotsFor = (date: string, providerId: string | null, serviceId: string) => {
     if (state.fullyBooked) return []
     const service = serviceById(serviceId)

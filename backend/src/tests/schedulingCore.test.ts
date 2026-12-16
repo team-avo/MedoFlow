@@ -7,6 +7,7 @@ import {
 } from '@prisma/client'
 import {
   buildCandidateSlots,
+  dropPastSlots,
   isSlotWithinSchedules,
   rangeOverlaps,
   resolveAppointmentLifecycle,
@@ -213,4 +214,46 @@ describe('isSlotWithinSchedules, as the booking path uses it', () => {
     expect(within('11:00', '11:45', split)).toBe(true)
     expect(within('13:15', '14:00', split)).toBe(true)
   })
+})
+
+// ── P0c: a time that has already passed is not offered ──────────────────────
+// The boundary has to match `validateAppointmentWindow` to the second, because
+// the whole defect was a list advertising times the booking endpoint refused.
+
+test('dropPastSlots keeps a slot inside the latency tolerance and drops one past it', () => {
+  const now = new Date('2026-03-12T15:00:00.000Z')
+  const at = (offsetSeconds: number) => ({
+    start: new Date(now.getTime() + offsetSeconds * 1000).toISOString(),
+  })
+
+  // 119s ago is inside the 2-minute tolerance; 121s ago is outside it. These
+  // are the exact seconds either side of the booking path's refusal.
+  const kept = dropPastSlots([at(-119), at(-121)], now)
+  assert.equal(kept.length, 1)
+  assert.equal(kept[0]?.start, at(-119).start)
+})
+
+test('dropPastSlots keeps a slot starting exactly now, and every future slot', () => {
+  const now = new Date('2026-03-12T15:00:00.000Z')
+  const slots = [
+    { start: '2026-03-12T15:00:00.000Z' },
+    { start: '2026-03-12T15:30:00.000Z' },
+    { start: '2026-03-12T23:30:00.000Z' },
+  ]
+  assert.deepEqual(dropPastSlots(slots, now), slots)
+})
+
+test('dropPastSlots leaves a future day untouched, and empties a past one', () => {
+  const now = new Date('2026-03-12T15:00:00.000Z')
+  const tomorrow = [{ start: '2026-03-13T09:00:00.000Z' }]
+  assert.deepEqual(dropPastSlots(tomorrow, now), tomorrow)
+  assert.deepEqual(dropPastSlots([{ start: '2026-03-11T09:00:00.000Z' }], now), [])
+})
+
+test('dropPastSlots measures the instant, not the clock face, across zones', () => {
+  // 19:00 in New York is 00:30 the NEXT day in Kolkata, but both name one
+  // instant: whether it has passed cannot depend on who is reading the clock.
+  const slot = { start: '2026-03-12T23:00:00.000Z' } // 19:00 EDT / 04:30 IST (+1d)
+  assert.deepEqual(dropPastSlots([slot], new Date('2026-03-12T22:00:00.000Z')), [slot])
+  assert.deepEqual(dropPastSlots([slot], new Date('2026-03-13T00:00:00.000Z')), [])
 })

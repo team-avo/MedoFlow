@@ -6,6 +6,7 @@
  */
 import { expect, test, type Page, type Route } from '@playwright/test'
 import { installMockApi, ok, fail } from './mockApi'
+import { pickFromCombobox } from './helpers'
 
 const API = 'http://127.0.0.1:3999/api/v1'
 
@@ -148,7 +149,7 @@ test('a phone booking for an existing patient; a taken time shows a clear messag
   await page.goto('/dashboard/appointments')
   await page.getByRole('button', { name: 'New appointment' }).click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByLabel('Patient', { exact: true }).selectOption('pat-1')
+  await pickFromCombobox(dialog, 'Patient', /Existing Patient/)
   await dialog.getByLabel('Service').selectOption('svc-1')
   await dialog.getByLabel('Clinician').selectOption('prov-1')
   await dialog.getByTestId('slot-option').first().click()

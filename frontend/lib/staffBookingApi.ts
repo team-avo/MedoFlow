@@ -126,6 +126,15 @@ export async function createStaffAppointment(payload: {
 }
 
 /**
+ * Mirrors the server's `PAST_BOOKING_TOLERANCE_MINUTES` (backend
+ * `services/schedulingCore.ts`). There is no import path from here into the
+ * backend, so it is restated: a slot older than this is one the booking
+ * endpoint refuses with `past_start`, so picking it would only turn a walk-in
+ * into a 400.
+ */
+const PAST_BOOKING_TOLERANCE_MINUTES = 2
+
+/**
  * The "Walk-in, now" time: the first open slot from now on today, or, when
  * the provider has none left, right now (rounded up to 5 minutes). The server
  * still refuses an overlap with a clear 409.
@@ -139,7 +148,7 @@ export function walkInStart(
     .filter(
       (s) =>
         new Date(s.end).getTime() > now.getTime() &&
-        new Date(s.start).getTime() >= now.getTime() - 5 * 60_000
+        new Date(s.start).getTime() >= now.getTime() - PAST_BOOKING_TOLERANCE_MINUTES * 60_000
     )
     .sort((a, b) => a.start.localeCompare(b.start))[0]
   if (soonest) {
