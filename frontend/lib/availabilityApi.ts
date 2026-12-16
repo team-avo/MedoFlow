@@ -237,3 +237,125 @@ export const updateAvailability = async (
   const withAvailability = result as { availability?: ProviderAvailabilitySlot }
   return { availability: withAvailability.availability! }
 }
+
+// ── F16: one availability API, two scopes ──────────────────────────────────
+// A doctor's own hours live under /providers/me and carry no provider id;
+// an admin editing someone else's go through /providers/:id. The two differ
+// only in that prefix, so they share one set of functions and the editor
+// component is built once. `scope` is never interpolated from user input: it
+// is either the literal 'me' or a provider id the caller already holds.
+
+export type AvailabilityScope = { kind: 'me' } | { kind: 'provider'; providerId: string }
+
+export const availabilityScopeKey = (scope: AvailabilityScope): string =>
+  scope.kind === 'me' ? 'me' : scope.providerId
+
+const scopePath = (scope: AvailabilityScope) =>
+  scope.kind === 'me' ? '/providers/me' : `/providers/${scope.providerId}`
+
+/** A weekly window, with the location its hours are read in (null = all). */
+export interface AvailabilityWindow {
+  id: string
+  weekday: number
+  startTime: string
+  endTime: string
+  locationId: string | null
+  location: { id: string; name: string; timezone: string } | null
+}
+
+export interface TimeOffBlock {
+  id: string
+  date: string
+  /** Both null means the whole day. */
+  startTime: string | null
+  endTime: string | null
+  reason: string | null
+}
+
+export type RemoveAvailabilityResult =
+  | { deleted: true }
+  | { requiresConfirmation: true; affectedCount: number; affectedAppointmentIds: string[] }
+
+export const listAvailabilityWindows = async (
+  scope: AvailabilityScope
+): Promise<AvailabilityWindow[]> => {
+  const { data } = await api.get<{
+    success: boolean
+    data: { availability: AvailabilityWindow[] }
+  }>(`${scopePath(scope)}/availability`)
+  return data.data.availability
+}
+
+export const addAvailabilityWindow = async (
+  scope: AvailabilityScope,
+  payload: CreateAvailabilityPayload
+): Promise<AvailabilityWindow> => {
+  const { data } = await api.post<{
+    success: boolean
+    data: { availability: AvailabilityWindow }
+  }>(`${scopePath(scope)}/availability`, payload)
+  return data.data.availability
+}
+
+export const editAvailabilityWindow = async (
+  scope: AvailabilityScope,
+  availabilityId: string,
+  payload: UpdateAvailabilityPayload,
+  options?: { force?: boolean }
+): Promise<UpdateAvailabilityResult> => {
+  const { data } = await api.put<{
+    success: boolean
+    data:
+      | { availability?: ProviderAvailabilitySlot }
+      | { requiresConfirmation: true; affectedCount: number; affectedAppointmentIds: string[] }
+  }>(`${scopePath(scope)}/availability/${availabilityId}`, {
+    ...payload,
+    ...(options?.force && { force: true }),
+  })
+  const result = data.data
+  if ('requiresConfirmation' in result && result.requiresConfirmation) return result
+  return { availability: (result as { availability?: ProviderAvailabilitySlot }).availability! }
+}
+
+export const removeAvailabilityWindow = async (
+  scope: AvailabilityScope,
+  availabilityId: string,
+  options?: { force?: boolean }
+): Promise<RemoveAvailabilityResult> => {
+  // Removing hours strands every future booking on that weekday, so the
+  // server answers the first ask with what it would affect and only removes
+  // them once the caller has seen that and asked again.
+  const { data } = await api.delete<{
+    success: boolean
+    data: RemoveAvailabilityResult
+  }>(`${scopePath(scope)}/availability/${availabilityId}`, {
+    data: { ...(options?.force && { force: true }) },
+  })
+  return data.data
+}
+
+export const listTimeOff = async (scope: AvailabilityScope): Promise<TimeOffBlock[]> => {
+  const { data } = await api.get<{
+    success: boolean
+    data: { unavailability: TimeOffBlock[] }
+  }>(`${scopePath(scope)}/unavailability`)
+  return data.data.unavailability
+}
+
+export const addTimeOff = async (
+  scope: AvailabilityScope,
+  payload: CreateUnavailabilityPayload
+): Promise<{ id: string }> => {
+  const { data } = await api.post<{
+    success: boolean
+    data: { unavailability: { id: string } }
+  }>(`${scopePath(scope)}/unavailability`, payload)
+  return data.data.unavailability
+}
+
+export const removeTimeOff = async (
+  scope: AvailabilityScope,
+  unavailabilityId: string
+): Promise<void> => {
+  await api.delete(`${scopePath(scope)}/unavailability/${unavailabilityId}`)
+}
