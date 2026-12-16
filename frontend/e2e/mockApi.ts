@@ -68,6 +68,16 @@ export interface MockState {
   cookieOrigins: Set<string>
   /** The patient's profile phone (PATCH /auth/me changes it). */
   phone: string | null
+  /**
+   * F19: the prices this clinician is responsible for. Mutated by
+   * PUT /providers/me/services/:serviceId, so a save is read back.
+   */
+  providerServices: MockProviderService[]
+  /** F11: the payment reminders sent, newest last, as "appointmentId". */
+  reminders: string[]
+  /** F11: the clinic's own payment settings, written by PUT /clinics/current. */
+  collectPaymentBeforeVisit: boolean
+  paymentLinkLeadHours: number | null
   /** CTO-37: the doctor's Google Calendar connection. */
   googleCalendar: {
     connected: boolean
@@ -76,6 +86,53 @@ export interface MockState {
   }
   calls: string[]
 }
+
+/** F19: one row of GET /providers/me/services. */
+export interface MockProviderService {
+  id: string
+  serviceId: string
+  priceOverride: string | null
+  followUpPriceOverride: string | null
+  service: {
+    id: string
+    name: string
+    duration: number
+    defaultPrice: string
+    followUpPrice: string | null
+    discipline: { id: string; name: string } | null
+  }
+}
+
+const mockProviderServices = (): MockProviderService[] => [
+  {
+    id: 'ps-e2e-1',
+    serviceId: 'svc-e2e-1',
+    priceOverride: null,
+    followUpPriceOverride: null,
+    service: {
+      id: 'svc-e2e-1',
+      name: 'Initial consultation',
+      duration: 30,
+      defaultPrice: '120.00',
+      followUpPrice: '80.00',
+      discipline: { id: 'disc-e2e', name: 'General' },
+    },
+  },
+  {
+    id: 'ps-e2e-2',
+    serviceId: 'svc-e2e-2',
+    priceOverride: '200.00',
+    followUpPriceOverride: null,
+    service: {
+      id: 'svc-e2e-2',
+      name: 'Extended review',
+      duration: 60,
+      defaultPrice: '180.00',
+      followUpPrice: null,
+      discipline: { id: 'disc-e2e', name: 'General' },
+    },
+  },
+]
 
 /** The shape GET /integrations/google/status returns. Never holds a token. */
 function googleStatus(state: MockState) {
@@ -189,6 +246,10 @@ export async function installMockApi(
     sessionLive: opts.signedIn ?? false,
     cookieOrigins: new Set(opts.signedIn ? [E2E_APP_ORIGIN] : []),
     phone: opts.phone === undefined ? '555-0142' : opts.phone,
+    providerServices: mockProviderServices(),
+    reminders: [],
+    collectPaymentBeforeVisit: false,
+    paymentLinkLeadHours: null,
     googleCalendar: {
       connected: opts.googleCalendarConnected ?? false,
       nextConsent: opts.googleConsent ?? 'granted',
@@ -256,7 +317,70 @@ export async function installMockApi(
     const body = (req.postDataJSON?.() ?? {}) as Record<string, string>
     const authed = state.sessionLive && !!req.headers()['authorization']
 
+    // Paths carrying an id cannot be switched on, so they come first.
+
+    // F19: the clinician's own prices. A save names one price; the key left
+    // out is left alone, exactly as the server does it.
+    const priceSave = method === 'PUT' && /^\/providers\/me\/services\/[^/]+$/.test(path)
+    if (priceSave) {
+      if (!authed) return fail(route, 401, 'unauthorized', 'Not authenticated')
+      const serviceId = path.split('/').pop()!
+      const row = state.providerServices.find((ps) => ps.serviceId === serviceId)
+      if (!row) return fail(route, 404, 'not_found', 'Not found')
+      const patch = body as unknown as Record<string, number | null | undefined>
+      for (const key of ['priceOverride', 'followUpPriceOverride'] as const) {
+        if (!(key in patch)) continue
+        const value = patch[key]
+        row[key] = value === null || value === undefined ? null : Number(value).toFixed(2)
+      }
+      return ok(route, { providerService: row })
+    }
+
+    // F11: Remind patient. 'log' with a link back is what a clinic with no SMS
+    // or e-mail configured gets, which is the state of the demo.
+    if (method === 'POST' && /^\/appointments\/[^/]+\/remind$/.test(path)) {
+      if (!authed) return fail(route, 401, 'unauthorized', 'Not authenticated')
+      const appointmentId = path.split('/')[2]!
+      state.reminders.push(appointmentId)
+      return ok(route, {
+        channel: 'sms',
+        sent: true,
+        expiresAt: new Date(Date.now() + 36 * 3_600_000).toISOString(),
+      })
+    }
+
     switch (`${method} ${path}`) {
+      // F11: the clinic's own row, which the owner's payment settings read.
+      case 'GET /clinics/current':
+        if (!authed) return fail(route, 401, 'unauthorized', 'Not authenticated')
+        return ok(route, {
+          clinic: {
+            id: 'clinic-e2e',
+            name: opts.identity?.clinicName ?? 'Synthetic Clinic',
+            email: 'clinic.e2e@example.test',
+            subscriptionPlan: 'TRIAL',
+            requireOnboardingForm: true,
+            collectPaymentBeforeVisit: state.collectPaymentBeforeVisit,
+            paymentLinkLeadHours: state.paymentLinkLeadHours,
+            launchLocation: null,
+            stats: { providerCount: 1, staffCount: 1, locationCount: 1 },
+          },
+        })
+      case 'PUT /clinics/current': {
+        if (!authed) return fail(route, 401, 'unauthorized', 'Not authenticated')
+        const patch = body as unknown as Record<string, unknown>
+        if ('collectPaymentBeforeVisit' in patch) {
+          state.collectPaymentBeforeVisit = patch.collectPaymentBeforeVisit === true
+        }
+        if ('paymentLinkLeadHours' in patch) {
+          const value = patch.paymentLinkLeadHours
+          state.paymentLinkLeadHours = value === null ? null : Number(value)
+        }
+        return ok(route, { clinic: { id: 'clinic-e2e' } })
+      }
+      case 'GET /providers/me/services':
+        if (!authed) return fail(route, 401, 'unauthorized', 'Not authenticated')
+        return ok(route, { providerServices: state.providerServices })
       case 'POST /auth/login':
         if (body.email !== STAFF_EMAIL || body.password !== STAFF_PASSWORD) {
           return fail(route, 401, 'invalid_credentials', 'Invalid email or password')
