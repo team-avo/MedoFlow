@@ -312,3 +312,76 @@ export function resolveAppointmentLifecycle(params: {
     paymentStatus: PaymentStatus.NONE,
   }
 }
+
+/**
+ * F11: may this appointment be paid for online, right now?
+ *
+ * Until F11 the answer was simply "it is PENDING_PAYMENT with a live hold",
+ * because the only thing anyone paid for online was a booking being held open
+ * while the card went through. A follow-up booked from a consultation is a
+ * different thing: it is CONFIRMED the moment the doctor agrees it, with
+ * nothing owed at the door and no hold, and the clinic may still want the
+ * patient to pay before they come. The visit stands either way.
+ *
+ * So the rule is a predicate rather than two throws in the middle of the money
+ * path, and it is pure, so every branch can be read off a table before it is
+ * wired to anything that moves money.
+ *
+ * What stops an unpaid follow-up being cancelled: releaseExpiredPendingPayments
+ * selects strictly on status PENDING_PAYMENT with a lapsed bookingHoldExpiresAt.
+ * A CONFIRMED follow-up matches neither clause, so the sweep can never touch
+ * it. That is what makes "even if they do not pay, they can come" true by
+ * construction and not by convention.
+ */
+export type PaymentBlock =
+  | 'invalid_state'
+  | 'expired_hold'
+  | 'nothing_to_pay'
+  | 'invoice_partially_paid'
+
+export interface PaymentReadiness {
+  status: AppointmentStatus
+  paymentStatus: PaymentStatus
+  /** What this payment would charge: the deposit if there is one, else the price. */
+  amountToCharge: number
+  /** The hold keeping a slot open while a booking is paid for. Null if none. */
+  holdExpiresAt: Date | null
+  /**
+   * An invoice for this visit that has been part paid, usually at the desk.
+   * Charging the booking price again would take the money twice, so the link
+   * refuses and the rest is collected from the invoice.
+   */
+  invoicePartiallyPaid?: boolean
+}
+
+export function canTakePaymentNow(
+  appointment: PaymentReadiness,
+  now: Date
+): { ok: true } | { ok: false; code: PaymentBlock } {
+  // A package-covered follow-up has a price of 0. There is no payment to take,
+  // and Stripe would refuse a zero-amount intent anyway.
+  if (!(appointment.amountToCharge > 0)) {
+    return { ok: false, code: 'nothing_to_pay' }
+  }
+  if (appointment.paymentStatus === PaymentStatus.PAID) {
+    return { ok: false, code: 'invalid_state' }
+  }
+  if (appointment.invoicePartiallyPaid) {
+    return { ok: false, code: 'invoice_partially_paid' }
+  }
+  if (appointment.status === AppointmentStatus.PENDING_PAYMENT) {
+    // Today's behaviour, unchanged: a held booking is payable until the hold
+    // lapses, and after that the slot is no longer being kept.
+    if (appointment.holdExpiresAt && appointment.holdExpiresAt.getTime() <= now.getTime()) {
+      return { ok: false, code: 'expired_hold' }
+    }
+    return { ok: true }
+  }
+  // The new branch, and deliberately narrow: a confirmed visit with nothing
+  // holding a slot open. A booking being held has a non-null hold, so it
+  // cannot arrive here, and a cancelled or completed visit is refused below.
+  if (appointment.status === AppointmentStatus.CONFIRMED && appointment.holdExpiresAt === null) {
+    return { ok: true }
+  }
+  return { ok: false, code: 'invalid_state' }
+}
