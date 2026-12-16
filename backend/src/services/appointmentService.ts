@@ -11,6 +11,7 @@ import {
   PaymentRequirementType,
   PaymentStatus,
   Prisma,
+  VisitType,
 } from '@prisma/client'
 import * as auditService from './auditService'
 import * as waitlistService from './waitlistService'
@@ -53,6 +54,13 @@ export interface CreateAppointmentData {
   aiScribeConsent?: boolean
   /** CTO-31: in person or video; defaults to the service's defaultMode. */
   mode?: 'IN_PERSON' | 'VIRTUAL'
+  /**
+   * F18: consultation, procedure or follow-up. Defaults to CONSULTATION,
+   * which is what an unlabelled visit has always effectively been. A
+   * follow-up booked out of note approval is set by the caller instead of
+   * being chosen here.
+   */
+  visitType?: VisitType
 }
 
 export interface CreateAppointmentContext {
@@ -93,6 +101,14 @@ export interface CreateAppointmentContext {
    * deliberate out-of-hours visit the clinic has agreed to.
    */
   allowOutsideHours?: boolean
+  /**
+   * F10: the visit this booking is a follow-up to. Deliberately on the
+   * context and not on the data: it is never taken from a request body, only
+   * set by `bookProposal`, which has already checked that the originating
+   * visit is in this clinic. Taking it from a body would let a caller point
+   * one clinic's appointment at another's.
+   */
+  followUpForId?: string
 }
 
 const ACTIVE_APPOINTMENT_STATUSES: AppointmentStatus[] = [
@@ -651,6 +667,8 @@ export const createAppointment = async (
         recurringSeriesId: context?.recurringSeriesId ?? null,
         aiScribeConsentGrantedAt: data.aiScribeConsent ? new Date() : null,
         mode: data.mode ?? service.defaultMode,
+        visitType: data.visitType ?? VisitType.CONSULTATION,
+        followUpForId: context?.followUpForId ?? null,
       }
 
       const rescheduleFromId = context?.rescheduleFromAppointmentId
@@ -1458,6 +1476,17 @@ export const releaseStaffSlotHold = async (
  *  - the span is capped, because the existing lists have neither a cap nor
  *    pagination and an admin view on a busy clinic would pull the lot.
  */
+/**
+ * F18 + F10: the visit type and the originating visit, for any read that
+ * builds its own `select`. Five of the six appointment read sites use
+ * `include`, which returns every scalar, so only the calendar needs this;
+ * it exists so the next column added does not have to be hunted for.
+ */
+export const appointmentVisitTypeSelect = {
+  visitType: true,
+  followUpForId: true,
+} satisfies Prisma.AppointmentSelect
+
 export const getAppointmentsForCalendar = async (params: CalendarRangeParams) => {
   const { clinicId, providerId, start, end } = params
 
@@ -1497,6 +1526,12 @@ export const getAppointmentsForCalendar = async (params: CalendarRangeParams) =>
       mode: true,
       timezone: true,
       recurringSeriesId: true,
+      // F18/F10. This is the one read site with an explicit select rather
+      // than an include, so a new Appointment column reaches every other
+      // endpoint for free and silently never reaches the calendar. Hence the
+      // shared fragment: the next field added only has to be put in one
+      // place.
+      ...appointmentVisitTypeSelect,
       location: { select: { id: true, name: true } },
       service: { select: { id: true, name: true } },
       patient: { select: { id: true, name: true } },

@@ -85,6 +85,15 @@ enum AppointmentMode {
   VIRTUAL
 }
 
+/// F18: what kind of visit this is. Three, deliberately: Khush asked for these
+/// and no "add your own", so reporting can count them and F10 can tell a
+/// follow-up apart from a first consultation without guessing at the service.
+enum VisitType {
+  CONSULTATION
+  PROCEDURE
+  FOLLOW_UP
+}
+
 enum SlotHoldStatus {
   ACTIVE
   EXPIRED
@@ -1149,6 +1158,13 @@ model Appointment {
   status                   AppointmentStatus      @default(CONFIRMED)
   /// CTO-31: in person or a video visit; set from the service default, changeable at booking.
   mode                     AppointmentMode        @default(IN_PERSON)
+  /// F18: consultation, procedure or follow-up. Defaults to CONSULTATION so
+  /// every existing row has an honest value; bookProposal sets FOLLOW_UP.
+  visitType                VisitType              @default(CONSULTATION)
+  /// F10: the visit this follow-up was booked out of. Many follow-ups can
+  /// come from one visit over time, so this is not unique, unlike
+  /// rescheduledFromId.
+  followUpForId            String?
   priceAtBooking           Decimal                @db.Decimal(10, 2)
   paymentStatus            PaymentStatus          @default(NONE)
   paymentRequirementType   PaymentRequirementType @default(NONE)
@@ -1188,6 +1204,9 @@ model Appointment {
   rescheduledFrom Appointment? @relation("RescheduleFrom", fields: [rescheduledFromId], references: [id])
   rescheduledTo   Appointment? @relation("RescheduleFrom")
 
+  followUpFor Appointment?  @relation("FollowUpOf", fields: [followUpForId], references: [id], onDelete: SetNull)
+  followUps   Appointment[] @relation("FollowUpOf")
+
   visitRecords         VisitRecord[]
   prescriptions        Prescription[]
   payments             Payment[]
@@ -1208,6 +1227,8 @@ model Appointment {
   @@index([clinicId, startTime])
   @@index([patientId, startTime])
   @@index([recurringSeriesId])
+  @@index([followUpForId])
+  @@index([clinicId, visitType])
 }
 
 model Payment {
@@ -2227,6 +2248,7 @@ model FollowUpProposal {
   @@index([clinicId])
   @@index([clinicId, status])
   @@index([patientId])
+  @@index([bookedAppointmentId])
 }
 
 /// One detected order. Every scribe order becomes exactly one line, so nothing
