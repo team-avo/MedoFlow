@@ -10,10 +10,10 @@
  * location and a time from real availability, or press "Walk-in, now" for the
  * next free time today. A prepay service can be marked "collect at desk".
  */
-import React, { useMemo, useState } from 'react'
+import React, { useId, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
-import { Copy, UserPlus, Zap } from 'lucide-react'
+import { Copy, Globe, UserPlus, Zap } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -25,7 +25,15 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { AppCombobox, AppFormField, SlotPicker } from '@/components/ui-system'
-import { dateKeyInZone, formatSlotTime, isTodayKey } from '@/lib/timezone'
+import {
+  dateKeyInZone,
+  displayTimeZoneAbbreviation,
+  formatSlotTime,
+  isTodayKey,
+  systemTimeZone,
+} from '@/lib/timezone'
+import { useDisplayTimeZone } from '@/contexts/DisplayTimeZoneContext'
+import { buildZoneOptions } from '@/lib/constants/timezones'
 import { getClinicPatients, contactLabel, type ClinicPatient } from '@/lib/patientApi'
 import {
   createClinicPatient,
@@ -86,6 +94,13 @@ export function NewAppointmentDialog({
   const [locationId, setLocationId] = useState('')
   const [date, setDate] = useState(() => dateKeyInZone())
   const [slot, setSlot] = useState<Pick<TimeSlot, 'start' | 'end' | 'locationId'> | null>(null)
+  // F20b: the zone this dialog reads its slots in. Local on purpose, and not
+  // the header's zone: changing that one remounts the page under the header
+  // (see contexts/DisplayTimeZoneContext), which would close this dialog over
+  // a half-filled booking. Null means the clinic's own zone, which is the
+  // default the ask names. It is a reading aid only: the slot instants sent
+  // to the API are untouched, so booking cannot change with it.
+  const [readingZone, setReadingZone] = useState<string | null>(null)
   const [source, setSource] = useState<StaffBookingSource>('WALK_IN')
   const [collectAtDesk, setCollectAtDesk] = useState(true)
   // CTO-31: in person or a video visit; starts from the service's default.
@@ -170,6 +185,21 @@ export function NewAppointmentDialog({
   const patientReady = patientMode === 'existing' ? !!patientId : newPatientValid
   const canSubmit = patientReady && !!effectiveProviderId && !!serviceId && !!slot && !submitting
 
+  // F20b: the clinic's own zone is the default, exactly as the header's
+  // switcher defaults, so the two agree until someone changes one of them.
+  const { clinicTimeZone } = useDisplayTimeZone()
+  const viewerZone = systemTimeZone()
+  const zoneOptions = useMemo(
+    () => buildZoneOptions(clinicTimeZone, viewerZone),
+    [clinicTimeZone, viewerZone]
+  )
+  // Undefined, not null, when the clinic has no zone: that is what the
+  // formatters take to mean "use the active display zone", which is the
+  // behaviour this dialog had before the picker existed.
+  const slotZone = readingZone ?? clinicTimeZone ?? undefined
+  const zoneAbbr = displayTimeZoneAbbreviation(new Date(), slotZone)
+  const zoneSelectId = useId()
+
   const reset = () => {
     setPatientMode('existing')
     setPatientId('')
@@ -182,6 +212,7 @@ export function NewAppointmentDialog({
     setLocationId('')
     setDate(dateKeyInZone())
     setSlot(null)
+    setReadingZone(null)
     setSource('WALK_IN')
     setCollectAtDesk(true)
     setModeChoice(null)
@@ -608,16 +639,58 @@ export function NewAppointmentDialog({
                 </div>
 
                 <fieldset className="space-y-1.5">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <legend className="text-sm font-medium">Time</legend>
-                    <button
-                      type="button"
-                      onClick={() => void pickWalkInNow()}
-                      disabled={!service || !effectiveProviderId}
-                      className="inline-flex items-center gap-1 rounded-full bg-brand px-3 py-1 text-xs font-semibold text-brand-foreground disabled:opacity-50"
-                    >
-                      <Zap className="h-3.5 w-3.5" /> Walk-in, now
-                    </button>
+                    <div className="flex items-center gap-2">
+                      {/* F20b: which zone these times are in, and a way to read
+                          them in another. The dialog needs its own, because it
+                          covers the header where the app-wide one lives: this
+                          is the moment a receptionist is choosing between 12:00
+                          and 4:30, and nothing here said in whose hours. */}
+                      <label htmlFor={zoneSelectId} className="sr-only">
+                        Show times in
+                      </label>
+                      <div className="flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1">
+                        <Globe className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                        <select
+                          id={zoneSelectId}
+                          value={slotZone ?? ''}
+                          onChange={(e) => {
+                            // Picking the clinic's own zone clears the choice
+                            // rather than pinning the same value, so the label
+                            // reads as clinic time rather than a coincidence.
+                            const next = e.target.value
+                            setReadingZone(next === clinicTimeZone ? null : next)
+                          }}
+                          className="max-w-[11rem] cursor-pointer truncate border-0 bg-transparent py-0 pl-0 pr-5 text-xs font-bold text-slate-600 outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                        >
+                          {zoneOptions.map((o) => (
+                            <option key={o.value} value={o.value}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                        <span
+                          className={
+                            readingZone && readingZone !== clinicTimeZone
+                              ? 'rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-black uppercase text-amber-700'
+                              : 'text-[10px] font-black uppercase tracking-wide text-slate-400'
+                          }
+                        >
+                          {readingZone && readingZone !== clinicTimeZone
+                            ? 'Not clinic time'
+                            : zoneAbbr}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void pickWalkInNow()}
+                        disabled={!service || !effectiveProviderId}
+                        className="inline-flex items-center gap-1 rounded-full bg-brand px-3 py-1 text-xs font-semibold text-brand-foreground disabled:opacity-50"
+                      >
+                        <Zap className="h-3.5 w-3.5" /> Walk-in, now
+                      </button>
+                    </div>
                   </div>
                   {!serviceId || !effectiveProviderId ? (
                     <p className="text-sm text-slate-600">
@@ -649,11 +722,12 @@ export function NewAppointmentDialog({
                       onSelect={setSlot}
                       columns={4}
                       maxHeight="min(38vh, 300px)"
+                      timeZone={slotZone}
                     />
                   )}
                   {slot && (
                     <p className="text-xs text-slate-600" data-testid="chosen-time">
-                      Booking {formatSlotTime(slot.start, date)}
+                      Booking {formatSlotTime(slot.start, date, slotZone)} ({zoneAbbr})
                     </p>
                   )}
                 </fieldset>

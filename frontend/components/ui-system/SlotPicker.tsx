@@ -49,14 +49,14 @@ export interface SlotBand {
  * the whole after-work run under "Afternoon", which is the one grouping a
  * receptionist would read as wrong.
  */
-export function groupSlotsByPartOfDay(slots: TimeSlot[]): SlotBand[] {
+export function groupSlotsByPartOfDay(slots: TimeSlot[], tz?: string): SlotBand[] {
   const bands: SlotBand[] = [
     { key: 'morning', label: 'Morning', slots: [] },
     { key: 'afternoon', label: 'Afternoon', slots: [] },
     { key: 'evening', label: 'Evening', slots: [] },
   ]
   for (const slot of slots) {
-    const { hour } = zonedParts(slot.start)
+    const { hour } = zonedParts(slot.start, tz)
     const band =
       hour >= EVENING_START_HOUR ? bands[2] : hour >= AFTERNOON_START_HOUR ? bands[1] : bands[0]
     band!.slots.push(slot)
@@ -100,6 +100,16 @@ export interface SlotPickerProps {
   maxHeight?: string
   disabled?: boolean
   className?: string
+  /**
+   * Read the slots in this zone instead of the active display zone. Both the
+   * banding and each button's label follow it, so a slot cannot be filed
+   * under Afternoon while its label reads 9:00 PM.
+   *
+   * Only the New appointment dialog passes it, so a receptionist can read a
+   * day in the patient's zone without moving every other screen. Left out,
+   * the component behaves exactly as before.
+   */
+  timeZone?: string
 }
 
 export function SlotPicker({
@@ -111,8 +121,9 @@ export function SlotPicker({
   maxHeight,
   disabled,
   className,
+  timeZone,
 }: SlotPickerProps) {
-  const bands = React.useMemo(() => groupSlotsByPartOfDay(slots), [slots])
+  const bands = React.useMemo(() => groupSlotsByPartOfDay(slots, timeZone), [slots, timeZone])
 
   return (
     <div
@@ -151,7 +162,7 @@ export function SlotPicker({
                     : 'border-border hover:bg-muted'
                 )}
               >
-                {formatSlotTime(slot.start, date)}
+                {formatSlotTime(slot.start, date, timeZone)}
               </button>
             ))}
           </div>

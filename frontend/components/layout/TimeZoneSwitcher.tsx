@@ -17,29 +17,17 @@
 import React from 'react'
 import { Globe } from 'lucide-react'
 import { useDisplayTimeZone } from '@/contexts/DisplayTimeZoneContext'
-import { US_TIMEZONES } from '@/lib/constants/timezones'
+import { buildZoneOptions } from '@/lib/constants/timezones'
 import { displayTimeZoneAbbreviation, systemTimeZone } from '@/lib/timezone'
 
 export function TimeZoneSwitcher({ className }: { className?: string }) {
   const { timeZone, clinicTimeZone, isOverridden, setTimeZone } = useDisplayTimeZone()
   const viewerZone = systemTimeZone()
 
-  // The clinic's zone, the seven US zones, and the viewer's own if it is
-  // none of those. A zone the clinic actually uses must be offerable even
-  // when it is outside the list the rest of the product offers.
-  const options = React.useMemo(() => {
-    const seen = new Set<string>()
-    const list: { value: string; label: string }[] = []
-    const add = (value: string, label: string) => {
-      if (!value || seen.has(value)) return
-      seen.add(value)
-      list.push({ value, label })
-    }
-    if (clinicTimeZone) add(clinicTimeZone, `Clinic time (${clinicTimeZone})`)
-    for (const tz of US_TIMEZONES) add(tz.value, tz.label)
-    add(viewerZone, `Your device (${viewerZone})`)
-    return list
-  }, [clinicTimeZone, viewerZone])
+  const options = React.useMemo(
+    () => buildZoneOptions(clinicTimeZone, viewerZone),
+    [clinicTimeZone, viewerZone]
+  )
 
   const id = React.useId()
 

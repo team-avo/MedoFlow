@@ -17,33 +17,33 @@
 
 ## 1. Outcome
 
-| AC    | What                                                                                 | Status    | Evidence                                                                                                                 |
-| ----- | ------------------------------------------------------------------------------------ | --------- | ------------------------------------------------------------------------------------------------------------------------ |
-| F16.1 | A doctor sets their own hours from their own sidebar                                   | ✅        | `/dashboard/provider/availability` + "My hours" in the PROVIDER sidebar; `providerAvailability.int.test.ts` reads and writes without a provider id |
-| F16.2 | A doctor cannot write another clinician's hours                                        | ✅        | "keeps the hours on the provider who asked, never on another one"; "still refuses a doctor the admin route that names a provider id" |
-| F16.3 | Time off can be created, listed **and removed**                                        | ✅        | The API had no delete and no list at all before this; "is created, listed and removed"                                    |
-| F16.4 | The admin screen and the doctor screen are one component                               | ✅        | `components/availability/AvailabilityEditor.tsx`; the admin page shrank from 584 lines to a scope prop                     |
-| F18.1 | A visit carries one of the three types                                                 | ✅        | `enum VisitType`; "is whatever staff booked it as", "refuses a type that is not one of the three"                         |
-| F18.2 | Every read endpoint returns it, the calendar included                                  | ✅        | `appointmentVisitTypeSelect`; "comes back on the calendar, which selects its columns by name"                             |
-| F10.1 | A follow-up booked through note approval is marked as one                              | ✅        | `bookProposal` writes `visitType` and `followUpForId`; asserted in `followUpBooking.int.test.ts`                           |
-| F10.2 | Follow-ups booked **before** this change are marked too                                | ✅        | Migration backfill, proved on rows created before `migrate deploy` ran (§4)                                               |
-| F10.3 | The marker appears everywhere staff see a visit                                        | ✅        | Seven surfaces, §3.4; icon-only on a calendar block, with the word in its `title` and `aria-label`                        |
-| F10.4 | Clicking through reaches the visit it came from                                        | ⚠️ varied | Two clicks, via the summary modal, by decision. §8.1                                                                       |
-| F17.1 | Patient first, visit type beside it, no View details column, the row opens the visit    | ✅        | `appointments/page.tsx` columns rewritten; `AppTable.onRowClick` wired for the first time                                 |
-| F17.2 | The list is fully keyboard-operable                                                    | ✅        | `AppTable` desktop rows gained `tabIndex`, an `aria-label` and an Enter/Space handler; 11 cases in `appointmentsListRow.test.tsx` |
-| F17.3 | The clinician's name opens their details                                               | ✅        | `ClinicianPopover`, which fetches only once opened                                                                        |
-| F17.4 | The status offers to cancel                                                            | ✅        | `isCancellable` + the existing `CancelAppointmentDialog`; a single appointment could not be cancelled from this list at all before |
-| F20.1 | Every staff time says which zone it is in                                              | ✅        | `displayTimeZoneLabel()` in the header; `DisplayTimeZoneProvider`                                                          |
-| F20.2 | Staff can switch zone, and the choice survives a reload                                | ✅        | `TimeZoneSwitcher`, `mf_display_tz` cookie; 6 cases in `displayTimeZone.test.tsx`                                        |
-| F20.3 | The default is the clinic's own zone                                                   | ✅        | `Clinic.timezone`, backfilled from the oldest active location; `clinicTimeZone.int.test.ts`                              |
-| F20.4 | Patients keep their own zone, labelled                                                  | ✅        | The switcher is staff-only; the portal and the reminder emails were already correct and were left alone                  |
-| F21.1 | A form says what it needs before anyone types                                           | ✅        | `AppFormField` emits `aria-required` / `aria-invalid` / `aria-describedby`; `aria-required` appeared nowhere in the repo before |
-| F21.2 | The either/or rule is told truthfully                                                   | ✅        | Email **or** phone shown on both fields, neither asterisked, matching `clinicPatientCreateSchema`'s `.refine`; §5.5      |
-| F12.1 | Approving a note rebuilds the patient's summary                                         | ✅        | Queued from the post-commit block of `approveDraft`; asserted in `aiScribe.int.test.ts` and `criticalRemediation.test.ts` |
-| F12.2 | The summary names exactly the visits it covers                                           | ✅        | `coveredVisitIds` written from the same list sent to the model, in the same call; "covers exactly the approved visits it names, and says so" |
-| F12.3 | A patient with no approved visits gets an honest empty state                              | ✅        | "is honest about a patient with no approved visits"; the modal says there is nothing to summarise                        |
-| F12.4 | A front-desk user is refused                                                             | ✅        | "refuses a front-desk user"; the guard is "has an active provider row in this clinic"                                    |
-| F12.5 | With no AI provider configured the appointment list still renders                         | ✅        | `ai_not_configured` stored as a code; the modal says "not switched on" and lists the visits                              |
+| AC    | What                                                                                 | Status    | Evidence                                                                                                                                           |
+| ----- | ------------------------------------------------------------------------------------ | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F16.1 | A doctor sets their own hours from their own sidebar                                 | ✅        | `/dashboard/provider/availability` + "My hours" in the PROVIDER sidebar; `providerAvailability.int.test.ts` reads and writes without a provider id |
+| F16.2 | A doctor cannot write another clinician's hours                                      | ✅        | "keeps the hours on the provider who asked, never on another one"; "still refuses a doctor the admin route that names a provider id"               |
+| F16.3 | Time off can be created, listed **and removed**                                      | ✅        | The API had no delete and no list at all before this; "is created, listed and removed"                                                             |
+| F16.4 | The admin screen and the doctor screen are one component                             | ✅        | `components/availability/AvailabilityEditor.tsx`; the admin page shrank from 584 lines to a scope prop                                             |
+| F18.1 | A visit carries one of the three types                                               | ✅        | `enum VisitType`; "is whatever staff booked it as", "refuses a type that is not one of the three"                                                  |
+| F18.2 | Every read endpoint returns it, the calendar included                                | ✅        | `appointmentVisitTypeSelect`; "comes back on the calendar, which selects its columns by name"                                                      |
+| F10.1 | A follow-up booked through note approval is marked as one                            | ✅        | `bookProposal` writes `visitType` and `followUpForId`; asserted in `followUpBooking.int.test.ts`                                                   |
+| F10.2 | Follow-ups booked **before** this change are marked too                              | ✅        | Migration backfill, proved on rows created before `migrate deploy` ran (§4)                                                                        |
+| F10.3 | The marker appears everywhere staff see a visit                                      | ✅        | Seven surfaces, §3.4; icon-only on a calendar block, with the word in its `title` and `aria-label`                                                 |
+| F10.4 | Clicking through reaches the visit it came from                                      | ⚠️ varied | Two clicks, via the summary modal, by decision. §8.1                                                                                               |
+| F17.1 | Patient first, visit type beside it, no View details column, the row opens the visit | ✅        | `appointments/page.tsx` columns rewritten; `AppTable.onRowClick` wired for the first time                                                          |
+| F17.2 | The list is fully keyboard-operable                                                  | ✅        | `AppTable` desktop rows gained `tabIndex`, an `aria-label` and an Enter/Space handler; 11 cases in `appointmentsListRow.test.tsx`                  |
+| F17.3 | The clinician's name opens their details                                             | ✅        | `ClinicianPopover`, which fetches only once opened                                                                                                 |
+| F17.4 | The status offers to cancel                                                          | ✅        | `isCancellable` + the existing `CancelAppointmentDialog`; a single appointment could not be cancelled from this list at all before                 |
+| F20.1 | Every staff time says which zone it is in                                            | ✅        | `displayTimeZoneLabel()` in the header; `DisplayTimeZoneProvider`                                                                                  |
+| F20.2 | Staff can switch zone, and the choice survives a reload                              | ✅        | `TimeZoneSwitcher`, `mf_display_tz` cookie; 6 cases in `displayTimeZone.test.tsx`                                                                  |
+| F20.3 | The default is the clinic's own zone                                                 | ✅        | `Clinic.timezone`, backfilled from the oldest active location; `clinicTimeZone.int.test.ts`                                                        |
+| F20.4 | Patients keep their own zone, labelled                                               | ✅        | The switcher is staff-only; the portal and the reminder emails were already correct and were left alone                                            |
+| F21.1 | A form says what it needs before anyone types                                        | ✅        | `AppFormField` emits `aria-required` / `aria-invalid` / `aria-describedby`; `aria-required` appeared nowhere in the repo before                    |
+| F21.2 | The either/or rule is told truthfully                                                | ✅        | Email **or** phone shown on both fields, neither asterisked, matching `clinicPatientCreateSchema`'s `.refine`; §5.5                                |
+| F12.1 | Approving a note rebuilds the patient's summary                                      | ✅        | Queued from the post-commit block of `approveDraft`; asserted in `aiScribe.int.test.ts` and `criticalRemediation.test.ts`                          |
+| F12.2 | The summary names exactly the visits it covers                                       | ✅        | `coveredVisitIds` written from the same list sent to the model, in the same call; "covers exactly the approved visits it names, and says so"       |
+| F12.3 | A patient with no approved visits gets an honest empty state                         | ✅        | "is honest about a patient with no approved visits"; the modal says there is nothing to summarise                                                  |
+| F12.4 | A front-desk user is refused                                                         | ✅        | "refuses a front-desk user"; the guard is "has an active provider row in this clinic"                                                              |
+| F12.5 | With no AI provider configured the appointment list still renders                    | ✅        | `ai_not_configured` stored as a code; the modal says "not switched on" and lists the visits                                                        |
 
 **Universal standard:**
 
@@ -207,7 +207,7 @@ The two skipped integration files are the pre-existing opt-in benchmarks (`avail
 
 **The first e2e run was not trustworthy and is not the number above.** It was started while the backend integration suite was still running, and came back with six failures: two real (§2.11, §2.12) and four timeouts that passed unchanged once the machine was free. The e2e suite shares a 240-second budget per smoke case with whatever else is on the box, so the figure quoted is from a clean run with a fresh build and nothing else competing.
 
-**The backfills were proved, not asserted.** For F10.2 the rows were created in a scratch database *before* `migrate deploy` ran, then the migration was applied and the rows read back: a confirmed proposal's booking became `FOLLOW_UP` with its `followUpForId` set, a **dismissed** proposal's booking stayed `CONSULTATION`, and a proposal pointing at its own booking was left alone by the `p."appointmentId" <> a."id"` guard. The clinic-timezone backfill was proved the same way, against a clinic with two locations where only the older one is active.
+**The backfills were proved, not asserted.** For F10.2 the rows were created in a scratch database _before_ `migrate deploy` ran, then the migration was applied and the rows read back: a confirmed proposal's booking became `FOLLOW_UP` with its `followUpForId` set, a **dismissed** proposal's booking stayed `CONSULTATION`, and a proposal pointing at its own booking was left alone by the `p."appointmentId" <> a."id"` guard. The clinic-timezone backfill was proved the same way, against a clinic with two locations where only the older one is active.
 
 **No pre-existing assertion was weakened.** Two files gained assertions rather than losing any: `followUpBooking.int.test.ts` now also checks the two new columns, and `aiScribe.int.test.ts` gained the F12 enqueue case. `criticalRemediation.test.ts` gained a queue stand-in and one extra assertion; the two assertions it already made (that approval does **not** publish the per-visit patient summary) are unchanged.
 
@@ -355,3 +355,24 @@ pnpm -C frontend run dev     # :3014
 - Click a date in the list: the visit opens.
 - Open it for a patient with no approved notes: it says there is nothing to summarise, and still lists any booked visits.
 - Sign in as front desk and call the endpoint: 403. The button is not shown to them.
+
+---
+
+## 10. Follow-up, 2026-12-17: the New appointment dialog reads its own zone
+
+**Reported:** the New appointment dialog has no time zone control, and the slots should convert to the chosen zone.
+
+**What was already true.** The slots in that dialog have always converted: `SlotPicker` bands them by each slot's hour in the display zone and `formatSlotTime` prints them there. The zone they followed was the header's, which already defaults to the clinic's own. What the dialog never did was _say_ which zone it was showing, and the modal covers the header, so at the moment a receptionist chooses between 12:00 PM and 4:30 PM nothing on screen named the zone. That is a gap against F20.1's own rule.
+
+**Why the header's switcher could not simply be reused.** Changing the app-wide zone remounts the page under the header: that is how the 55 formatter call sites that subscribe to nothing get re-rendered (§5, and `DisplayTimeZoneContext` note 2). Dropping that control into the dialog would have destroyed the dialog, and the patient, service, clinician and date already chosen, the first time anyone touched it.
+
+**What changed.** The dialog gets its own picker with its own local state, defaulting to the clinic's zone, and the formatters it uses gained an optional explicit zone:
+
+- `lib/timezone.ts` — `fmt`, `formatTime`, `formatWeekdayDate`, `zonedParts`, `dateKeyInZone`, `formatSlotTime`, `displayTimeZoneAbbreviation` and `displayTimeZoneLabel` take an optional `tz`. Omitted, which is every other caller, behaviour is identical.
+- `components/ui-system/SlotPicker.tsx` — an optional `timeZone` prop driving both the banding and the labels, so a slot cannot be filed under Afternoon while its button reads 9:00 PM.
+- `components/appointments/NewAppointmentDialog.tsx` — the picker, the zone abbreviation, the amber "Not clinic time" marker, and the zone on the "Booking ..." line. Reset with the rest of the form.
+- `lib/constants/timezones.ts` — `buildZoneOptions`, now shared with the header's switcher rather than duplicated in it.
+
+**Deliberately unchanged.** The Date field still means a clinic day, and the slot instants sent to the API are untouched, so this is a reading aid and cannot alter what gets booked. The choice does not persist and does not move any other screen; the header still governs the rest of the app. The Reschedule and Recurring series dialogs were not given one, since the prop is optional and they were not part of the ask.
+
+**Verification.** `slotPicker.test.tsx` gained three cases, including a slot that lands on the next date in the chosen zone. `new-appointment.spec.ts` gained one that switches zone and asserts the dialog is still open with its service and clinician intact, which is the regression that matters. Frontend: 961 passed, lint clean, typecheck clean. Checked by hand against the running local stack: 9:00 AM to 4:30 PM clinic time (Pacific) read as 12:00 PM to 7:30 PM Eastern, re-banded into Afternoon and Evening, with the header still reading clinic time.
