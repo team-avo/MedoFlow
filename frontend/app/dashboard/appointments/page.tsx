@@ -30,24 +30,21 @@ import {
 import type { DateRangeOption, DateRange } from '@/components/ui-system/DateRangeFilter'
 import { PageContainer } from '@/components/layout'
 import { StatusBadge } from '@/components/common/StatusBadge'
+import { VisitTypeBadge } from '@/components/appointments/VisitTypeBadge'
+import { ClinicianPopover } from '@/components/appointments/ClinicianPopover'
+import {
+  CancelAppointmentDialog,
+  type CancellableAppointment,
+} from '@/components/appointments/CancelAppointmentDialog'
 import { RecurringSeriesDialog } from '@/components/appointments/RecurringSeriesDialog'
 import { NewAppointmentDialog } from '@/components/appointments/NewAppointmentDialog'
 import { canBookAppointments } from '@/lib/staffBookingApi'
+import { isCancellable } from '@/lib/cancellationPolicy'
 import { scribeHref } from '@/components/dashboard/TodayAppointmentsCard'
 import { canStartScribe, scribeBlockedReason } from '@/lib/consultationAccess'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { CancelSeriesDialog } from '@/components/appointments/CancelSeriesDialog'
-import {
-  Calendar,
-  User,
-  Clock,
-  CheckCircle2,
-  AlertCircle,
-  ArrowRight,
-  Repeat,
-  Plus,
-  Mic,
-} from 'lucide-react'
+import { Calendar, User, Clock, CheckCircle2, AlertCircle, Repeat, Plus, Mic } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 export default function AppointmentsPage() {
@@ -76,6 +73,9 @@ export default function AppointmentsPage() {
   const queryClient = useQueryClient()
   const [seriesDialogOpen, setSeriesDialogOpen] = useState(false)
   const [cancelSeriesId, setCancelSeriesId] = useState<string | null>(null)
+  const [cancelTarget, setCancelTarget] = useState<
+    (PatientAppointment | ProviderAppointment) | null
+  >(null)
   const refreshAppointments = () =>
     void queryClient.invalidateQueries({ queryKey: ['appointments'] })
 
@@ -215,66 +215,108 @@ export default function AppointmentsPage() {
           ) : (
             <AppTable
               mobileCardMode
+              // F17: the row itself opens the visit, so the View details
+              // column is gone. AppTable had onRowClick from the start and no
+              // caller had ever used it; wiring it up is what turned up its
+              // missing keyboard handling, which is fixed in AppTable itself.
+              onRowClick={(apt) =>
+                router.push(
+                  isPatient
+                    ? `/account/appointments/${apt.id}`
+                    : `/dashboard/provider/appointments/${apt.id}`
+                )
+              }
               columns={[
                 {
-                  key: 'service',
-                  header: 'Visit Details',
+                  key: 'patient',
+                  header: isPatient ? 'Clinician' : 'Patient',
                   mobilePrimary: true,
                   render: (apt) => (
-                    <div>
-                      <p className="font-bold text-slate-900">{apt.service.name}</p>
-                      {apt.recurringSeriesId && (
-                        <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
-                          <Repeat className="h-3 w-3" /> Weekly series
-                        </span>
-                      )}
-                      <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
-                        <Clock className="h-3 w-3" /> {formatDateTime(apt.startTime)}
-                      </p>
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-xs font-black text-slate-500">
+                        {(isPatient
+                          ? (apt as PatientAppointment).provider?.lastName
+                          : (apt as ProviderAppointment).patient?.name)?.[0] ?? '?'}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="truncate font-bold text-slate-900">
+                          {isPatient
+                            ? `Dr. ${(apt as PatientAppointment).provider?.lastName ?? ''}`.trim()
+                            : ((apt as ProviderAppointment).patient?.name ?? 'Unknown patient')}
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <VisitTypeBadge visitType={apt.visitType} />
+                          {apt.recurringSeriesId && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                              <Repeat className="h-3 w-3" aria-hidden="true" /> Weekly series
+                            </span>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   ),
                 },
                 {
-                  key: 'party',
-                  header: isPatient ? 'Provider' : 'Patient',
+                  key: 'when',
+                  header: 'When',
                   render: (apt) => (
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center text-xs font-black text-slate-500">
-                        {isPatient
-                          ? (apt as any).provider?.lastName?.[0]
-                          : (apt as any).patient?.name?.[0]}
-                      </div>
-                      <p className="text-sm font-medium text-slate-700">
-                        {isPatient
-                          ? `Dr. ${(apt as any).provider?.lastName}`
-                          : (apt as any).patient?.name}
+                    <div>
+                      <p className="flex items-center gap-1 text-sm font-medium text-slate-700">
+                        <Clock className="h-3 w-3 text-slate-400" aria-hidden="true" />
+                        {formatDateTime(apt.startTime)}
                       </p>
+                      <p className="mt-0.5 text-xs text-slate-500">{apt.service.name}</p>
                     </div>
                   ),
                 },
-                // F3.1: every appointment says who the clinician is. The
-                // `party` column above shows the clinician ONLY to a patient
-                // viewer, so staff and doctors saw a list of visits with no
-                // clinician on it at all. Same wording as the front desk.
+                // The clinician, for everyone but a patient, whose own
+                // clinician is already the first column.
                 ...(isPatient
                   ? []
                   : [
                       {
                         key: 'clinician',
                         header: 'Clinician',
-                        render: (apt: (typeof appointments)[number]) => (
-                          <p className="text-sm font-medium text-slate-700">
-                            {(apt as any).provider?.lastName
-                              ? `Dr. ${(apt as any).provider.lastName}`
-                              : 'Unassigned'}
-                          </p>
-                        ),
+                        render: (apt: (typeof appointments)[number]) => {
+                          const provider = (apt as ProviderAppointment).provider
+                          if (!provider?.id) {
+                            return <p className="text-sm text-slate-400">Unassigned</p>
+                          }
+                          return (
+                            <ClinicianPopover
+                              providerId={provider.id}
+                              name={`Dr. ${provider.lastName}`}
+                              canManage={user?.role === 'SUPER_ADMIN'}
+                            />
+                          )
+                        },
                       },
                     ]),
                 {
                   key: 'status',
                   header: 'Status',
-                  render: (apt) => <StatusBadge status={apt.status} variant="appointment" />,
+                  render: (apt) =>
+                    isCancellable(apt) ? (
+                      // F17: the status is where a single visit gets
+                      // cancelled. There was no way to cancel one appointment
+                      // from this list at all before; only a whole weekly
+                      // series. The dialog is the shared one, so the
+                      // cancellation window and any fee are stated before
+                      // anything happens.
+                      <button
+                        type="button"
+                        onClick={() => setCancelTarget(apt)}
+                        aria-label={`Status ${apt.status.toLowerCase().replace(/_/g, ' ')}. Cancel this appointment`}
+                        className="group inline-flex items-center gap-1 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                      >
+                        <StatusBadge status={apt.status} variant="appointment" />
+                        <span className="text-[11px] font-bold text-slate-400 underline decoration-dotted underline-offset-2 group-hover:text-destructive">
+                          Cancel
+                        </span>
+                      </button>
+                    ) : (
+                      <StatusBadge status={apt.status} variant="appointment" />
+                    ),
                 },
                 {
                   key: 'actions',
@@ -301,7 +343,7 @@ export default function AppointmentsPage() {
                             asChild
                           >
                             <Link href={scribeHref(apt.id, 'appointments_list')}>
-                              <Mic className="mr-1 h-3.5 w-3.5" />
+                              <Mic className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
                               Start scribe
                             </Link>
                           </AppButton>
@@ -315,7 +357,7 @@ export default function AppointmentsPage() {
                             title={scribeBlocked}
                             className="rounded-full font-bold"
                           >
-                            <Mic className="mr-1 h-3.5 w-3.5" />
+                            <Mic className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
                             Start scribe
                           </AppButton>
                         )}
@@ -332,28 +374,12 @@ export default function AppointmentsPage() {
                               Cancel series
                             </AppButton>
                           )}
-                        <AppButton
-                          variant="ghost"
-                          size="sm"
-                          className="rounded-full font-bold text-primary-600"
-                          asChild
-                        >
-                          <Link
-                            href={
-                              isPatient
-                                ? `/account/appointments/${apt.id}`
-                                : `/dashboard/provider/appointments/${apt.id}`
-                            }
-                          >
-                            View Details <ArrowRight className="ml-2 h-4 w-4" />
-                          </Link>
-                        </AppButton>
                       </div>
                     )
                   },
                 },
               ]}
-              data={appointments.sort(
+              data={[...appointments].sort(
                 (a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime()
               )}
               keyExtractor={(apt) => apt.id}
@@ -376,6 +402,22 @@ export default function AppointmentsPage() {
           open={seriesDialogOpen}
           onOpenChange={setSeriesDialogOpen}
           onChanged={refreshAppointments}
+        />
+      )}
+      {cancelTarget && (
+        <CancelAppointmentDialog
+          appointment={cancelTarget as CancellableAppointment}
+          open={!!cancelTarget}
+          onOpenChange={(o) => !o && setCancelTarget(null)}
+          onCancelled={() => {
+            setCancelTarget(null)
+            refreshAppointments()
+          }}
+          forLabel={
+            isPatient
+              ? undefined
+              : ((cancelTarget as ProviderAppointment).patient?.name ?? undefined)
+          }
         />
       )}
       {cancelSeriesId && (

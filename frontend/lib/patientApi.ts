@@ -12,6 +12,9 @@ export type AppointmentStatus =
 
 export type VisitRecordStatus = 'DRAFT' | 'FINAL'
 
+/** F18: consultation, procedure or follow-up. Rows booked before F18 read CONSULTATION. */
+export type VisitType = 'CONSULTATION' | 'PROCEDURE' | 'FOLLOW_UP'
+
 export interface PatientAppointment {
   id: string
   clinicId: string
@@ -36,6 +39,10 @@ export interface PatientAppointment {
   service: { id: string; name: string }
   meetLink?: string | null
   recurringSeriesId?: string | null
+  /** F18. Optional because the field postdates rows the client may still hold. */
+  visitType?: VisitType
+  /** F10: the visit this follow-up was booked out of. */
+  followUpForId?: string | null
 }
 
 export interface PatientAppointmentDetail extends PatientAppointment {
@@ -123,6 +130,10 @@ export interface ProviderAppointment {
   provider?: { id: string; firstName: string; lastName: string }
   meetLink?: string | null
   recurringSeriesId?: string | null
+  /** F18. */
+  visitType?: VisitType
+  /** F10: the visit this follow-up was booked out of. */
+  followUpForId?: string | null
 }
 
 export interface ClinicPatient {

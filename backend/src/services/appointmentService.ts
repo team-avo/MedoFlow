@@ -1377,7 +1377,20 @@ export const getAppointmentsByPatient = async (
           user: { select: { id: true, name: true } },
         },
       },
-      service: { select: { id: true, name: true } },
+      // F17: the cancellation policy (not PHI) travels with every list, so
+      // the appointments list can cancel a single visit and state the real
+      // terms. Without it the dialog, which is shared with the calendar
+      // sheet and the patient's own actions, would quietly describe every
+      // cancellation as free.
+      service: {
+        select: {
+          id: true,
+          name: true,
+          cancellationWindowHours: true,
+          cancellationFeeType: true,
+          cancellationFeeValue: true,
+        },
+      },
     },
   })
 }
@@ -1399,7 +1412,20 @@ export const getAppointmentsByProvider = async (
     orderBy: { startTime: 'asc' },
     include: {
       location: { select: { id: true, name: true } },
-      service: { select: { id: true, name: true } },
+      // F17: the cancellation policy (not PHI) travels with every list, so
+      // the appointments list can cancel a single visit and state the real
+      // terms. Without it the dialog, which is shared with the calendar
+      // sheet and the patient's own actions, would quietly describe every
+      // cancellation as free.
+      service: {
+        select: {
+          id: true,
+          name: true,
+          cancellationWindowHours: true,
+          cancellationFeeType: true,
+          cancellationFeeValue: true,
+        },
+      },
       patient: { select: { id: true, name: true, email: true } },
       // F3: the doctor's own list needs the provider too. Without it
       // `apt.provider` was undefined, which both left the clinician column
@@ -1431,7 +1457,20 @@ export const getAppointmentsByClinic = async (
           user: { select: { id: true, name: true } },
         },
       },
-      service: { select: { id: true, name: true } },
+      // F17: the cancellation policy (not PHI) travels with every list, so
+      // the appointments list can cancel a single visit and state the real
+      // terms. Without it the dialog, which is shared with the calendar
+      // sheet and the patient's own actions, would quietly describe every
+      // cancellation as free.
+      service: {
+        select: {
+          id: true,
+          name: true,
+          cancellationWindowHours: true,
+          cancellationFeeType: true,
+          cancellationFeeValue: true,
+        },
+      },
       patient: { select: { id: true, name: true, email: true } },
     },
   })

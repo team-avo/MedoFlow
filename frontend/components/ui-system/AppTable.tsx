@@ -11,6 +11,21 @@
  *    label/value pairs. Optionally mark one column as `mobilePrimary` to
  *    show it as the card's title. Use this for data-dense admin tables
  *    (audit, invoices, patients, commissions) so they stay legible on phones.
+ *
+ * `onRowClick` (F17) existed here from the start and no caller ever used it.
+ * Wiring it up for the appointments list turned up three things it could not
+ * do, all fixed here so every one of the 13 call sites gets them:
+ *
+ *  - the desktop <tr> had a click handler and nothing else: no role, no
+ *    tabIndex, no key handler. The row was reachable with a mouse only, while
+ *    the mobile card branch was keyboard-operable. A table whose rows are the
+ *    only route to the detail view cannot be mouse-only;
+ *  - a click on a button or link inside a row also fired the row handler, so
+ *    "Cancel series" both cancelled and navigated away;
+ *  - the mobile card wrapped the whole card in a <button>, so a row holding
+ *    any control of its own nested a button inside a button. React renders
+ *    it, the browser does not honour it, and the inner control stops being
+ *    reachable. It is a div with button semantics now.
  */
 
 import * as React from 'react'
@@ -57,6 +72,21 @@ export interface AppTableProps<T> {
   mobileCardMode?: boolean
   /** Row click (both modes). Makes the row/card interactive + keyboard-accessible. */
   onRowClick?: (item: T) => void
+}
+
+/**
+ * True when the event came from something that handles its own clicks. A row
+ * handler must not fire on top of a button, a link or a form control inside
+ * the row.
+ */
+function fromInteractiveChild(target: EventTarget | null, row: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false
+  const interactive = target.closest(
+    'a,button,input,select,textarea,label,[role="button"],[role="dialog"]'
+  )
+  // The row itself carries role="button" when it is clickable, so it matches
+  // the selector above. Matching the row is not "a control inside the row".
+  return !!interactive && interactive !== row
 }
 
 export function AppTable<T>({
@@ -112,10 +142,28 @@ export function AppTable<T>({
             data.map((item) => (
               <TableRow
                 key={keyExtractor(item)}
-                onClick={onRowClick ? () => onRowClick(item) : undefined}
+                {...(onRowClick
+                  ? {
+                      role: 'button' as const,
+                      tabIndex: 0,
+                      onClick: (event: React.MouseEvent<HTMLTableRowElement>) => {
+                        if (fromInteractiveChild(event.target, event.currentTarget)) return
+                        onRowClick(item)
+                      },
+                      onKeyDown: (event: React.KeyboardEvent<HTMLTableRowElement>) => {
+                        if (event.key !== 'Enter' && event.key !== ' ') return
+                        if (fromInteractiveChild(event.target, event.currentTarget)) return
+                        // Space scrolls the page otherwise, which on a long
+                        // list looks like the row did nothing.
+                        event.preventDefault()
+                        onRowClick(item)
+                      },
+                    }
+                  : {})}
                 className={cn(
                   'border-b border-slate-100 text-sm transition-colors hover:bg-subtle',
-                  onRowClick && 'cursor-pointer'
+                  onRowClick &&
+                    'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/40'
                 )}
               >
                 {columns.map((col) => (
@@ -192,14 +240,27 @@ export function AppTable<T>({
             const base = 'rounded-2xl border border-slate-100 bg-white p-4 transition-colors'
 
             return interactive ? (
-              <button
+              <div
                 key={keyExtractor(item)}
-                type="button"
-                onClick={() => onRowClick!(item)}
-                className={cn(base, 'w-full text-left hover:border-slate-200 active:bg-subtle')}
+                role="button"
+                tabIndex={0}
+                onClick={(event) => {
+                  if (fromInteractiveChild(event.target, event.currentTarget)) return
+                  onRowClick!(item)
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' && event.key !== ' ') return
+                  if (fromInteractiveChild(event.target, event.currentTarget)) return
+                  event.preventDefault()
+                  onRowClick!(item)
+                }}
+                className={cn(
+                  base,
+                  'w-full cursor-pointer text-left hover:border-slate-200 active:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40'
+                )}
               >
                 {cardContent}
-              </button>
+              </div>
             ) : (
               <div key={keyExtractor(item)} className={base}>
                 {cardContent}
