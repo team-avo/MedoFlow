@@ -532,3 +532,41 @@ export const videoAutoEnded = asyncHandler(
     successResponse(res, 200, 'Recorded', { sessionId: session.id })
   }
 )
+
+/**
+ * POST /consultations/:id/recording/auto-ended (F7): the recording ended
+ * itself after a minute of silence and nobody answered the prompt. Audited
+ * with ids and the reason only.
+ *
+ * Provider only, unlike the video endpoint: either party's browser can end an
+ * idle call, but only the provider's browser records.
+ */
+export const recordingAutoEnded = asyncHandler(
+  async (req: Request, res: Response, _next: NextFunction): Promise<void> => {
+    const sessionId = req.params.id as string
+    const session = await prisma.consultationSession.findUnique({
+      where: { id: sessionId, ...clinicScope() },
+      select: { id: true, clinicId: true, provider: { select: { userId: true } } },
+    })
+    const user = req.user!
+    const mine = !!session && session.provider.userId === user.id
+    if (!session || !mine) throw apiError('Consultation session not found', 404)
+    // How long the silence ran. The threshold is the browser's to configure,
+    // so the client reports it; clamped so a bad value cannot land in the log.
+    const reported = Number((req.body as { afterSeconds?: unknown } | undefined)?.afterSeconds)
+    const afterSeconds =
+      Number.isFinite(reported) && reported > 0 ? Math.min(Math.round(reported), 3600) : 60
+    await auditService.logAudit({
+      clinicId: session.clinicId,
+      entityType: 'ConsultationSession',
+      entityId: session.id,
+      action: 'RECORDING_AUTO_ENDED',
+      // No loudness trace and no per-sample timeline: a volume history of a
+      // consultation is PHI-adjacent and tells an auditor nothing useful.
+      newValue: { reason: 'silence', afterSeconds },
+      performedById: user.id,
+      ...auditService.requestMeta(req),
+    })
+    successResponse(res, 200, 'Recorded', { sessionId: session.id })
+  }
+)

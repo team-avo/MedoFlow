@@ -12,7 +12,6 @@ import {
   FileText,
   Video,
   Receipt,
-  ShieldCheck,
   Clock,
   Plus,
   Stethoscope,
@@ -64,6 +63,7 @@ import {
 import { AddServiceDialog } from '@/components/invoice/AddServiceDialog'
 import { IntakeFormsSection } from '@/components/intake/IntakeFormsSection'
 import { PatientRecordSheet } from '@/components/patient/PatientRecordSheet'
+import { EntitlementsBadge } from '@/components/patient/EntitlementsBadge'
 import { ManualNoteModal } from '@/components/visit/ManualNoteModal'
 import { Skeleton } from '@/components/ui/skeleton'
 import { getOnboardingForAppointment, getPatientForms } from '@/lib/formsApi'
@@ -179,6 +179,14 @@ export default function ProviderAppointmentDetailPage() {
   const roomOpen = canOpenConsultation(appointment)
   const roomClosedReason = consultationClosedReason(appointment)
 
+  // F6 (H9): a patient who declined recording gets no AI scribe, so the manual
+  // note leads. The room itself is NOT hidden for a virtual visit: it is also
+  // where the video call lives, and a declined recording does not cancel that.
+  // For an in-person visit the room offers nothing but recording, so it goes.
+  const recordingDeclined = onboarding?.status?.consent === 'no'
+  const inPerson = (appointment as any).mode === 'IN_PERSON'
+  const roomOffersSomething = roomOpen && !(recordingDeclined && inPerson)
+
   const patientName = (appointment as any).patient?.name ?? 'Patient'
   // A walk-in's placeholder address tells staff nothing: hide it.
   const patientEmail = contactLabel((appointment as any).patient?.email)
@@ -244,6 +252,8 @@ export default function ProviderAppointmentDetailPage() {
                 <div className="flex flex-wrap items-center gap-3">
                   <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{patientName}</h1>
                   <StatusBadge status={appointment.status} variant="appointment" />
+                  {/* F6 (H11): entitlements live beside the name, not in a rail panel. */}
+                  <EntitlementsBadge entitlements={entitlements} onDark />
                 </div>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-white/75">
                   <span className="inline-flex items-center gap-1.5">
@@ -307,6 +317,15 @@ export default function ProviderAppointmentDetailPage() {
                         {roomClosedReason} You can still write the note up by hand.
                       </p>
                     )}
+                    {recordingDeclined && (
+                      <p
+                        className="relative mx-auto mt-4 max-w-md rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900"
+                        data-testid="recording-declined"
+                      >
+                        This patient declined recording, so the AI scribe cannot draft this visit.
+                        Write the note up by hand.
+                      </p>
+                    )}
                     {roomOpen && onboarding?.status?.required && !onboarding.status.completed && (
                       <p
                         className="relative mx-auto mt-4 max-w-md rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900"
@@ -317,10 +336,15 @@ export default function ProviderAppointmentDetailPage() {
                       </p>
                     )}
                     <div className="relative mt-6 flex flex-wrap items-center justify-center gap-3">
-                      {roomOpen && (
+                      {roomOffersSomething && (
                         <AppButton
                           size="lg"
-                          className="rounded-full bg-gradient-to-r from-[#0D9488] to-[#14B8A6] px-8 text-white shadow-md shadow-[#14B8A6]/30 hover:from-[#0F766E] hover:to-[#0D9488]"
+                          variant={recordingDeclined ? 'outline' : 'default'}
+                          className={
+                            recordingDeclined
+                              ? 'rounded-full border-slate-200 bg-white px-8'
+                              : 'rounded-full bg-gradient-to-r from-[#0D9488] to-[#14B8A6] px-8 text-white shadow-md shadow-[#14B8A6]/30 hover:from-[#0F766E] hover:to-[#0D9488]'
+                          }
                           asChild
                         >
                           <Link
@@ -334,8 +358,12 @@ export default function ProviderAppointmentDetailPage() {
                       )}
                       <AppButton
                         size="lg"
-                        variant="outline"
-                        className="rounded-full border-slate-200 bg-white px-8"
+                        variant={recordingDeclined ? 'default' : 'outline'}
+                        className={
+                          recordingDeclined
+                            ? 'rounded-full bg-gradient-to-r from-[#0D9488] to-[#14B8A6] px-8 text-white shadow-md shadow-[#14B8A6]/30 hover:from-[#0F766E] hover:to-[#0D9488]'
+                            : 'rounded-full border-slate-200 bg-white px-8'
+                        }
                         onClick={() => setManualNoteOpen(true)}
                       >
                         Start manual note
@@ -441,122 +469,104 @@ export default function ProviderAppointmentDetailPage() {
               </AppCard>
             )}
 
-            {/* Forms Section */}
-            <IntakeFormsSection
-              responses={formResponses}
-              appointmentId={id}
-              isLoading={formsLoading}
-            />
+            {/* F6 (H10): billing moves below the clinical content. */}
+            {!invoice ? (
+              <AppCard className="relative overflow-hidden border-dashed border-slate-200 bg-gradient-to-br from-white to-[#F8FAFC] p-8 text-center">
+                <div className="mx-auto mb-4 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EEF2FF] text-[#6366F1]">
+                  <Receipt className="h-5 w-5" />
+                </div>
+                <h3 className="text-sm font-bold text-slate-900">No active invoice</h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
+                  Invoices are usually generated automatically upon booking.
+                </p>
+                <AppButton
+                  className="mt-5 w-full rounded-full"
+                  onClick={() => createInvoiceMutation.mutate()}
+                >
+                  Create Manual Invoice
+                </AppButton>
+              </AppCard>
+            ) : (
+              <StickySummaryPanel
+                title="Billing Details"
+                items={[
+                  {
+                    label: 'Status',
+                    value: <StatusBadge status={invoice.status} variant="invoice" />,
+                  },
+                  { label: 'Subtotal', value: `$${invoice.subtotal}` },
+                  { label: 'Tax', value: `$${invoice.taxAmount}` },
+                  { label: 'Total', value: `$${invoice.totalAmount}`, isTotal: true },
+                ]}
+                actions={
+                  <div className="space-y-3">
+                    {invoice.status === 'DRAFT' && (
+                      <AppButton
+                        className="w-full rounded-full h-12"
+                        onClick={() => setAddServiceOpen(true)}
+                      >
+                        Add Billable Item
+                      </AppButton>
+                    )}
+                    <AppButton
+                      variant="outline"
+                      className="w-full rounded-full h-12 bg-white"
+                      asChild
+                    >
+                      <Link href={`/dashboard/front-desk/invoices/${invoice.id}`}>
+                        View Full Invoice
+                      </Link>
+                    </AppButton>
+                  </div>
+                }
+              />
+            )}
           </div>
 
           <div className="lg:col-span-1 space-y-8">
-            {/* Billing Rail */}
             <div className="sticky top-32 space-y-6">
-              {!invoice ? (
-                <AppCard className="relative overflow-hidden border-dashed border-slate-200 bg-gradient-to-br from-white to-[#F8FAFC] p-8 text-center">
-                  <div className="mx-auto mb-4 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EEF2FF] text-[#6366F1]">
-                    <Receipt className="h-5 w-5" />
+              {/* F6 (H9): this visit's note summary leads the rail. */}
+              <AppCard className="overflow-hidden border border-[#E5E7EB] shadow-none">
+                <AppCardHeader className="border-b border-[#E5E7EB]/60 bg-white/50 py-4">
+                  <div className="flex items-center gap-2.5">
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#F0FDFA] text-[#0D9488]">
+                      <FileText className="h-4 w-4" />
+                    </span>
+                    <AppCardTitle className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-600">
+                      Visit Summary
+                    </AppCardTitle>
                   </div>
-                  <h3 className="text-sm font-bold text-slate-900">No active invoice</h3>
-                  <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
-                    Invoices are usually generated automatically upon booking.
-                  </p>
-                  <AppButton
-                    className="mt-5 w-full rounded-full"
-                    onClick={() => createInvoiceMutation.mutate()}
-                  >
-                    Create Manual Invoice
-                  </AppButton>
-                </AppCard>
-              ) : (
-                <StickySummaryPanel
-                  title="Billing Details"
-                  items={[
-                    {
-                      label: 'Status',
-                      value: <StatusBadge status={invoice.status} variant="invoice" />,
-                    },
-                    { label: 'Subtotal', value: `$${invoice.subtotal}` },
-                    { label: 'Tax', value: `$${invoice.taxAmount}` },
-                    { label: 'Total', value: `$${invoice.totalAmount}`, isTotal: true },
-                  ]}
-                  actions={
-                    <div className="space-y-3">
-                      {invoice.status === 'DRAFT' && (
-                        <AppButton
-                          className="w-full rounded-full h-12"
-                          onClick={() => setAddServiceOpen(true)}
-                        >
-                          Add Billable Item
-                        </AppButton>
-                      )}
-                      <AppButton
-                        variant="outline"
-                        className="w-full rounded-full h-12 bg-white"
-                        asChild
-                      >
-                        <Link href={`/dashboard/front-desk/invoices/${invoice.id}`}>
-                          View Full Invoice
-                        </Link>
-                      </AppButton>
-                    </div>
-                  }
-                />
-              )}
-
-              {/* Entitlements Rail */}
-              {entitlements && (
-                <AppCard className="overflow-hidden border border-[#E5E7EB] bg-gradient-to-br from-white to-[#F0FDFA] shadow-none">
-                  <AppCardHeader className="border-b border-[#E5E7EB]/60 bg-white/50 py-4">
-                    <div className="flex items-center gap-2.5">
-                      <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#F0FDFA] text-[#0D9488]">
-                        <ShieldCheck className="h-4 w-4" />
-                      </span>
-                      <AppCardTitle className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-600">
-                        Patient Entitlements
-                      </AppCardTitle>
-                    </div>
-                  </AppCardHeader>
-                  <AppCardContent className="space-y-4 p-5">
-                    {entitlements.activeMembershipBenefit ? (
-                      <div className="rounded-2xl border border-[#0D9488]/20 bg-gradient-to-r from-[#F0FDFA] to-white p-4">
-                        <p className="text-sm font-bold text-slate-900">
-                          {entitlements.activeMembershipBenefit.membershipName}
-                        </p>
-                        <span className="mt-1.5 inline-flex items-center rounded-full bg-[#0D9488] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
-                          {Number(entitlements.activeMembershipBenefit.serviceDiscountPercent)}% off
-                          services
-                        </span>
-                      </div>
-                    ) : (
-                      <p className="text-xs italic text-slate-400">No active membership.</p>
-                    )}
-
-                    <div className="space-y-2">
-                      <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400">
-                        Wellness Packages
-                      </p>
-                      {entitlements.packages.length === 0 ? (
-                        <p className="text-xs italic text-slate-400">No pre-paid packages.</p>
-                      ) : (
-                        entitlements.packages.map((pkg: any) => (
-                          <div
-                            key={pkg.id}
-                            className="flex items-center justify-between rounded-xl bg-white p-3 text-xs font-medium text-slate-700 shadow-[0_1px_2px_rgba(0,0,0,0.03)] ring-1 ring-slate-100"
-                          >
-                            <span className="truncate">{pkg.package.name}</span>
-                            <span className="rounded-full bg-[#F0FDFA] px-2 py-0.5 text-[10px] font-black text-[#0F766E]">
-                              {pkg.remainingSessions ??
-                                Math.max(pkg.totalSessions - pkg.usedSessions, 0)}{' '}
-                              LEFT
-                            </span>
+                </AppCardHeader>
+                <AppCardContent className="space-y-4 p-5" data-testid="visit-summary">
+                  {visitRecord?.assessment || visitRecord?.plan ? (
+                    <>
+                      {(['assessment', 'plan'] as const).map((field) =>
+                        visitRecord[field] ? (
+                          <div key={field} className="space-y-1">
+                            <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400">
+                              {field}
+                            </p>
+                            <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
+                              {visitRecord[field] as string}
+                            </p>
                           </div>
-                        ))
+                        ) : null
                       )}
-                    </div>
-                  </AppCardContent>
-                </AppCard>
-              )}
+                    </>
+                  ) : (
+                    <p className="text-xs italic text-slate-400">
+                      No note yet. The assessment and plan appear here once the visit is documented.
+                    </p>
+                  )}
+                </AppCardContent>
+              </AppCard>
+
+              {/* Forms Section */}
+              <IntakeFormsSection
+                responses={formResponses}
+                appointmentId={id}
+                isLoading={formsLoading}
+              />
 
               {/* Clinical Integrity */}
               <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#1E3A5F] via-[#23436B] to-[#0F766E] p-6 text-white">

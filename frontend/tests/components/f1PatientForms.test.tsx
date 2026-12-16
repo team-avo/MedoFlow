@@ -117,8 +117,7 @@ beforeEach(() => {
 })
 
 describe('FormFieldsEditor', () => {
-  it("shows the consent question locked: it can't be edited or removed; others can", () => {
-    const onChange = vi.fn()
+  const renderEditor = (onChange = vi.fn()) => {
     render(
       <FormFieldsEditor
         fields={onboardingTemplate.fields}
@@ -126,14 +125,55 @@ describe('FormFieldsEditor', () => {
         lockedFieldIds={['recordingConsent']}
       />
     )
-    const locked = screen.getByTestId('locked-field-recordingConsent')
-    expect(locked).toHaveTextContent(RECORDING_CONSENT_FIELD.label)
-    expect(locked).toHaveTextContent('can’t be changed or removed')
-    // One remove button: the allergies row's, never the locked one's.
+    return onChange
+  }
+
+  it('shows the consent question as mandatory but rewordable; it can never be removed', () => {
+    const onChange = renderEditor()
+    const row = screen.getByTestId('locked-field-recordingConsent')
+    expect(row).toHaveTextContent(/can’t be removed/)
+    expect(row).toHaveTextContent(/reword the question and the two answers/)
+    // One remove button: the allergies row's, never the consent row's.
     const remove = screen.getAllByRole('button', { name: 'Remove question' })
     expect(remove).toHaveLength(1)
     fireEvent.click(remove[0]!)
     expect(onChange).toHaveBeenCalledWith([RECORDING_CONSENT_FIELD])
+  })
+
+  it('F9: rewording the question keeps everything that carries meaning', () => {
+    const onChange = renderEditor()
+    fireEvent.change(screen.getByLabelText('Recording-consent question'), {
+      target: { value: 'May we record your visit?' },
+    })
+    const [fields] = onChange.mock.calls.at(-1)!
+    const consent = (fields as typeof onboardingTemplate.fields).find(
+      (f) => f.id === 'recordingConsent'
+    )!
+    expect(consent.label).toBe('May we record your visit?')
+    expect(consent.type).toBe('select')
+    expect(consent.required).toBe(true)
+    expect(consent.options).toEqual(RECORDING_CONSENT_FIELD.options)
+  })
+
+  it('F9: rewording an answer keeps its value and the pair in order', () => {
+    const onChange = renderEditor()
+    fireEvent.change(screen.getByLabelText('Yes answer'), { target: { value: 'Please do' } })
+    const [fields] = onChange.mock.calls.at(-1)!
+    const consent = (fields as typeof onboardingTemplate.fields).find(
+      (f) => f.id === 'recordingConsent'
+    )!
+    expect(consent.options).toEqual([
+      { value: 'yes', label: 'Please do' },
+      { value: 'no', label: 'No, do not record' },
+    ])
+  })
+
+  it('F9: the consent row offers no type, no Required box and no follow-up', () => {
+    renderEditor()
+    const row = screen.getByTestId('locked-field-recordingConsent')
+    expect(row.querySelector('[role="combobox"]')).toBeNull()
+    expect(row.querySelectorAll('[role="checkbox"]')).toHaveLength(0)
+    expect(row).not.toHaveTextContent(/Required$/m)
   })
 
   it('adds a question above the locked consent question, scrolls to it and focuses it', async () => {

@@ -1,5 +1,5 @@
 {
-  "$comment": "B3.3 / F3.2 parity: the backend (backend/src/validation/clinicalRecordsSchemas.ts) and the frontend (frontend/lib/schemas/clinicalRecords.ts) must both accept every `valid` payload and reject every `invalid` one. Both test suites load this file. Synthetic values only.",
+  "$comment": "B3.3 / F3.2 parity: the backend (backend/src/validation/clinicalRecordsSchemas.ts) and the frontend (frontend/lib/schemas/clinicalRecords.ts) must both accept every `valid` payload and reject every `invalid` one. Both test suites load this file. Synthetic values only. F9: \"an answer to a terms block\" is not a shared case: the backend rejects the key by name (answerProblems), while the frontend resolver never sees unknown keys at all, so only backend/src/tests/f1PatientForms.test.ts can assert it.",
   "treatmentPlanCreate": {
     "valid": [
       {
@@ -394,6 +394,125 @@
             }
           ]
         }
+      },
+      {
+        "case": "F9: onboarding with the consent question reworded",
+        "payload": {
+          "name": "Patient registration",
+          "scope": "CLINIC",
+          "kind": "ONBOARDING",
+          "fields": [
+            {
+              "id": "allergies",
+              "type": "textarea",
+              "label": "Allergies"
+            },
+            {
+              "id": "recordingConsent",
+              "type": "select",
+              "label": "May we record you?",
+              "required": true,
+              "options": [
+                {
+                  "value": "yes",
+                  "label": "Yes, I agree"
+                },
+                {
+                  "value": "no",
+                  "label": "No, do not record"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "case": "F9: onboarding with the consent answers relabelled",
+        "payload": {
+          "name": "Patient registration",
+          "scope": "CLINIC",
+          "kind": "ONBOARDING",
+          "fields": [
+            {
+              "id": "allergies",
+              "type": "text",
+              "label": "Any allergies?"
+            },
+            {
+              "id": "recordingConsent",
+              "type": "select",
+              "label": "Do you agree to your consultations being recorded so your clinician can write their notes?",
+              "required": true,
+              "options": [
+                {
+                  "value": "yes",
+                  "label": "I agree"
+                },
+                {
+                  "value": "no",
+                  "label": "I do not agree"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "case": "F9: onboarding with a terms block above the consent question",
+        "payload": {
+          "name": "Patient registration",
+          "scope": "CLINIC",
+          "kind": "ONBOARDING",
+          "fields": [
+            {
+              "id": "allergies",
+              "type": "text",
+              "label": "Any allergies?"
+            },
+            {
+              "id": "clinicTerms",
+              "type": "terms",
+              "label": "Recording and your notes",
+              "content": "Your clinician may record the consultation so the notes can be written up for you. The recording is kept for as long as your clinical record is kept, and is never shared outside this clinic."
+            },
+            {
+              "id": "recordingConsent",
+              "type": "select",
+              "label": "Do you agree to your consultations being recorded so your clinician can write their notes?",
+              "required": true,
+              "options": [
+                {
+                  "value": "yes",
+                  "label": "Yes, I agree"
+                },
+                {
+                  "value": "no",
+                  "label": "No, do not record"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "case": "F9: a terms block on an ordinary form",
+        "payload": {
+          "name": "Before your visit",
+          "scope": "CLINIC",
+          "fields": [
+            {
+              "id": "clinicTerms",
+              "type": "terms",
+              "label": "Recording and your notes",
+              "content": "Your clinician may record the consultation so the notes can be written up for you. The recording is kept for as long as your clinical record is kept, and is never shared outside this clinic."
+            },
+            {
+              "id": "allergies",
+              "type": "text",
+              "label": "Any allergies?"
+            }
+          ]
+        }
       }
     ],
     "invalid": [
@@ -552,37 +671,6 @@
         }
       },
       {
-        "case": "F1: onboarding with the consent question reworded",
-        "payload": {
-          "name": "Patient registration",
-          "scope": "CLINIC",
-          "kind": "ONBOARDING",
-          "fields": [
-            {
-              "id": "allergies",
-              "type": "textarea",
-              "label": "Allergies"
-            },
-            {
-              "id": "recordingConsent",
-              "type": "select",
-              "label": "May we record you?",
-              "required": true,
-              "options": [
-                {
-                  "value": "yes",
-                  "label": "Yes, I agree"
-                },
-                {
-                  "value": "no",
-                  "label": "No, do not record"
-                }
-              ]
-            }
-          ]
-        }
-      },
-      {
         "case": "F1: onboarding with the No option removed",
         "payload": {
           "name": "Patient registration",
@@ -686,6 +774,251 @@
             }
           ]
         }
+      },
+      {
+        "case": "F9: onboarding with a consent answer value changed",
+        "payload": {
+          "name": "Patient registration",
+          "scope": "CLINIC",
+          "kind": "ONBOARDING",
+          "fields": [
+            {
+              "id": "allergies",
+              "type": "text",
+              "label": "Any allergies?"
+            },
+            {
+              "id": "recordingConsent",
+              "type": "select",
+              "label": "Do you agree to your consultations being recorded so your clinician can write their notes?",
+              "required": true,
+              "options": [
+                {
+                  "value": "agree",
+                  "label": "Yes, I agree"
+                },
+                {
+                  "value": "no",
+                  "label": "No, do not record"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "case": "F9: onboarding with the consent answers reordered",
+        "payload": {
+          "name": "Patient registration",
+          "scope": "CLINIC",
+          "kind": "ONBOARDING",
+          "fields": [
+            {
+              "id": "allergies",
+              "type": "text",
+              "label": "Any allergies?"
+            },
+            {
+              "id": "recordingConsent",
+              "type": "select",
+              "label": "Do you agree to your consultations being recorded so your clinician can write their notes?",
+              "required": true,
+              "options": [
+                {
+                  "value": "no",
+                  "label": "No, do not record"
+                },
+                {
+                  "value": "yes",
+                  "label": "Yes, I agree"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "case": "F9: onboarding with a third consent answer",
+        "payload": {
+          "name": "Patient registration",
+          "scope": "CLINIC",
+          "kind": "ONBOARDING",
+          "fields": [
+            {
+              "id": "allergies",
+              "type": "text",
+              "label": "Any allergies?"
+            },
+            {
+              "id": "recordingConsent",
+              "type": "select",
+              "label": "Do you agree to your consultations being recorded so your clinician can write their notes?",
+              "required": true,
+              "options": [
+                {
+                  "value": "yes",
+                  "label": "Yes, I agree"
+                },
+                {
+                  "value": "no",
+                  "label": "No, do not record"
+                },
+                {
+                  "value": "maybe",
+                  "label": "Ask me later"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "case": "F9: onboarding with the consent question turned into free text",
+        "payload": {
+          "name": "Patient registration",
+          "scope": "CLINIC",
+          "kind": "ONBOARDING",
+          "fields": [
+            {
+              "id": "allergies",
+              "type": "text",
+              "label": "Any allergies?"
+            },
+            {
+              "id": "recordingConsent",
+              "type": "text",
+              "label": "Do you agree to recording?",
+              "required": true
+            }
+          ]
+        }
+      },
+      {
+        "case": "F9: onboarding with both consent answers worded the same",
+        "payload": {
+          "name": "Patient registration",
+          "scope": "CLINIC",
+          "kind": "ONBOARDING",
+          "fields": [
+            {
+              "id": "allergies",
+              "type": "text",
+              "label": "Any allergies?"
+            },
+            {
+              "id": "recordingConsent",
+              "type": "select",
+              "label": "Do you agree to your consultations being recorded so your clinician can write their notes?",
+              "required": true,
+              "options": [
+                {
+                  "value": "yes",
+                  "label": "I agree"
+                },
+                {
+                  "value": "no",
+                  "label": "I agree"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "case": "F9: a terms block with no text",
+        "payload": {
+          "name": "Before your visit",
+          "scope": "CLINIC",
+          "fields": [
+            {
+              "id": "clinicTerms",
+              "type": "terms",
+              "label": "Terms"
+            },
+            {
+              "id": "allergies",
+              "type": "text",
+              "label": "Any allergies?"
+            }
+          ]
+        }
+      },
+      {
+        "case": "F9: a terms block marked required",
+        "payload": {
+          "name": "Before your visit",
+          "scope": "CLINIC",
+          "fields": [
+            {
+              "id": "clinicTerms",
+              "type": "terms",
+              "label": "Recording and your notes",
+              "content": "Your clinician may record the consultation so the notes can be written up for you. The recording is kept for as long as your clinical record is kept, and is never shared outside this clinic.",
+              "required": true
+            },
+            {
+              "id": "allergies",
+              "type": "text",
+              "label": "Any allergies?"
+            }
+          ]
+        }
+      },
+      {
+        "case": "F9: a terms block with options",
+        "payload": {
+          "name": "Before your visit",
+          "scope": "CLINIC",
+          "fields": [
+            {
+              "id": "clinicTerms",
+              "type": "terms",
+              "label": "Recording and your notes",
+              "content": "Your clinician may record the consultation so the notes can be written up for you. The recording is kept for as long as your clinical record is kept, and is never shared outside this clinic.",
+              "options": [
+                {
+                  "value": "ok",
+                  "label": "Understood"
+                }
+              ]
+            },
+            {
+              "id": "allergies",
+              "type": "text",
+              "label": "Any allergies?"
+            }
+          ]
+        }
+      },
+      {
+        "case": "F9: text on a question that is not a terms block",
+        "payload": {
+          "name": "Before your visit",
+          "scope": "CLINIC",
+          "fields": [
+            {
+              "id": "allergies",
+              "type": "text",
+              "label": "Any allergies?",
+              "content": "Some notice text"
+            }
+          ]
+        }
+      },
+      {
+        "case": "F9: a form of nothing but terms blocks",
+        "payload": {
+          "name": "Before your visit",
+          "scope": "CLINIC",
+          "fields": [
+            {
+              "id": "clinicTerms",
+              "type": "terms",
+              "label": "Recording and your notes",
+              "content": "Your clinician may record the consultation so the notes can be written up for you. The recording is kept for as long as your clinical record is kept, and is never shared outside this clinic."
+            }
+          ]
+        }
       }
     ]
   },
@@ -763,6 +1096,12 @@
           ],
           "allowOther": true
         }
+      },
+      {
+        "id": "clinicTerms",
+        "type": "terms",
+        "label": "Recording and your notes",
+        "content": "Your clinician may record the consultation so the notes can be written up for you. The recording is kept for as long as your clinical record is kept, and is never shared outside this clinic."
       }
     ],
     "valid": [

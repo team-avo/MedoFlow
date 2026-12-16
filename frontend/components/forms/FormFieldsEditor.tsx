@@ -4,13 +4,16 @@
  * The question builder for a form template: one row per question, add and
  * remove. Shared by Settings > Forms and a doctor's own intake form (F1).
  *
- * F1: `lockedFieldIds` rows are shown but can't be edited or removed (the
- * onboarding form's recording-consent question). The API refuses any change
- * to them too.
+ * F1 / F9: `lockedFieldIds` rows get the ConsentFieldRow below instead of the
+ * ordinary editor (in practice, the onboarding form's recording-consent
+ * question). They can't be removed or retyped, and they always sort last, but
+ * F9 makes their wording the clinic's to edit: the question and both answer
+ * labels. The API enforces the same split.
  */
 import React, { useState } from 'react'
-import { GripVertical, Lock, Plus, Trash2 } from 'lucide-react'
+import { GripVertical, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import type { FormFieldDefinition } from '@/lib/formsApi'
+import { LIMITS } from '@/lib/schemas/clinicalRecords'
 import { AppButton, AppInput } from '@/components/ui-system'
 import {
   Select,
@@ -32,6 +35,7 @@ const FIELD_TYPES = [
   { value: 'number', label: 'Number' },
   { value: 'checkbox', label: 'Checkbox' },
   { value: 'select', label: 'Dropdown' },
+  { value: 'terms', label: 'Information / terms (no answer)' },
 ] as const
 
 type FieldType = FormFieldDefinition['type']
@@ -83,7 +87,9 @@ export function FieldRow({
         <div className="flex-1 space-y-3">
           <div className="flex flex-wrap gap-3">
             <div className="flex-1 min-w-[180px]">
-              <label className="block text-xs font-medium text-slate-600 mb-1">Field label</label>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                {field.type === 'terms' ? 'Heading' : 'Field label'}
+              </label>
               <AppInput
                 value={field.label}
                 onChange={(e) => onChange({ ...field, label: e.target.value })}
@@ -99,6 +105,14 @@ export function FieldRow({
                     ...field,
                     type: val as FieldType,
                     options: val === 'select' ? [] : undefined,
+                    // F9: a terms block takes no answer and everything else
+                    // takes no body text, so a type change must not carry
+                    // either across. The schema would refuse the save, with a
+                    // message pointing at a field the editor no longer shows.
+                    content: val === 'terms' ? (field.content ?? '') : undefined,
+                    required: val === 'terms' ? undefined : field.required,
+                    placeholder: val === 'terms' ? undefined : field.placeholder,
+                    followUp: val === 'terms' ? undefined : field.followUp,
                   })
                 }
               >
@@ -114,17 +128,42 @@ export function FieldRow({
                 </SelectContent>
               </Select>
             </div>
-            <div className="flex items-end pb-1">
-              <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
-                <Checkbox
-                  checked={field.required ?? false}
-                  onCheckedChange={(checked) => onChange({ ...field, required: checked === true })}
-                />
-                Required
-              </label>
-            </div>
+            {field.type !== 'terms' && (
+              <div className="flex items-end pb-1">
+                <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+                  <Checkbox
+                    checked={field.required ?? false}
+                    onCheckedChange={(checked) =>
+                      onChange({ ...field, required: checked === true })
+                    }
+                  />
+                  Required
+                </label>
+              </div>
+            )}
           </div>
-          {field.type !== 'checkbox' && (
+          {field.type === 'terms' && (
+            <div>
+              <label
+                className="block text-xs font-medium text-slate-600 mb-1"
+                htmlFor={`content-${field.id}`}
+              >
+                Text the patient reads
+              </label>
+              <textarea
+                id={`content-${field.id}`}
+                rows={6}
+                value={field.content ?? ''}
+                onChange={(e) => onChange({ ...field, content: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                placeholder="The notice, terms or explanation this form shows the patient."
+              />
+              <p className="mt-1 text-right text-[11px] text-slate-400">
+                {(field.content ?? '').length} / {LIMITS.fieldContentMax}
+              </p>
+            </div>
+          )}
+          {field.type !== 'checkbox' && field.type !== 'terms' && (
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Placeholder</label>
               <AppInput
@@ -227,29 +266,91 @@ export function FieldRow({
   )
 }
 
-// ── A locked row (F1) ───────────────────────────────────────────────────────
+// ── The recording-consent row (F1, reworked by F9) ──────────────────────────
 
-function LockedFieldRow({ field }: { field: FormFieldDefinition }) {
+/**
+ * Mandatory, rewordable, undeletable. The clinic writes the question and both
+ * answers; the answer values stay 'yes' and 'no', in that order, because they
+ * are what decides whether the patient's visits can be recorded.
+ *
+ * Deliberately offers no type picker, no Required box, no follow-up and no
+ * Remove button.
+ */
+function ConsentFieldRow({
+  field,
+  onChange,
+}: {
+  field: FormFieldDefinition
+  onChange: (f: FormFieldDefinition) => void
+}) {
+  const options = field.options ?? []
+  const setOptionLabel = (i: number, label: string) =>
+    onChange({ ...field, options: options.map((o, j) => (j === i ? { ...o, label } : o)) })
+
   return (
     <div
       className="rounded-lg border border-slate-200 bg-white p-4"
       data-testid={`locked-field-${field.id}`}
+      data-field-kind="consent"
     >
       <div className="flex items-start gap-3">
-        <Lock className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />
-        <div className="flex-1 space-y-1">
-          <p className="text-sm font-medium text-slate-900">
-            {field.label}
-            {field.required && <span className="text-red-500"> *</span>}
-          </p>
-          {field.options && field.options.length > 0 && (
-            <p className="text-xs text-slate-500">
-              {field.options.map((o) => o.label).join(' / ')}
+        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+        <div className="flex-1 space-y-3" data-testid={`consent-field-${field.id}`}>
+          <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            Required &middot; can&rsquo;t be removed
+          </span>
+
+          <div>
+            <label
+              className="block text-xs font-medium text-slate-600 mb-1"
+              htmlFor={`consent-label-${field.id}`}
+            >
+              The question
+            </label>
+            <textarea
+              id={`consent-label-${field.id}`}
+              rows={2}
+              aria-label="Recording-consent question"
+              value={field.label}
+              onChange={(e) => onChange({ ...field, label: e.target.value })}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+            />
+            <p className="mt-1 text-right text-[11px] text-slate-400">
+              {field.label.length} / {LIMITS.fieldLabelMax}
             </p>
-          )}
+          </div>
+
+          <div className="flex flex-wrap gap-3">
+            {options.map((o, i) => (
+              <div key={o.value} className="flex-1 min-w-[160px]">
+                <label
+                  className="block text-xs font-medium text-slate-600 mb-1"
+                  htmlFor={`consent-option-${field.id}-${o.value}`}
+                >
+                  {o.value === 'yes' ? 'Yes answer' : 'No answer'}{' '}
+                  <code className="rounded bg-slate-100 px-1 font-mono text-[10px] text-slate-500">
+                    {o.value}
+                  </code>
+                </label>
+                <AppInput
+                  id={`consent-option-${field.id}-${o.value}`}
+                  aria-label={o.value === 'yes' ? 'Yes answer' : 'No answer'}
+                  value={o.label}
+                  onChange={(e) => setOptionLabel(i, e.target.value)}
+                />
+              </div>
+            ))}
+          </div>
+
           <p className="text-xs text-slate-500">
-            Always asked. It can&rsquo;t be changed or removed: the answer decides whether the
-            patient&rsquo;s visits can be recorded.
+            Always asked, and can&rsquo;t be removed. You can reword the question and the two
+            answers: the answer still has to be Yes or No, because it decides whether this
+            patient&rsquo;s visits can be recorded. We store the exact wording each patient agreed
+            to.
+          </p>
+          <p className="text-xs italic text-slate-400">
+            Writing a long consent notice? Put it in an Information / terms block above this
+            question.
           </p>
         </div>
       </div>
@@ -313,7 +414,7 @@ export function FormFieldsEditor({
           {fields.map((field, i) => (
             <div key={field.id} data-field-id={field.id}>
               {locked.has(field.id) ? (
-                <LockedFieldRow field={field} />
+                <ConsentFieldRow field={field} onChange={(updated) => updateField(i, updated)} />
               ) : (
                 <FieldRow
                   field={field}

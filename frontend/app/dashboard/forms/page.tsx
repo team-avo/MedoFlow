@@ -453,8 +453,9 @@ export default function FormsPage() {
                 <div>
                   <h2 className="text-lg font-bold text-slate-900">Onboarding form</h2>
                   <p className="text-sm text-slate-600">
-                    Filled in once by every patient, before their first consultation. It includes
-                    their recording consent; that question is fixed.
+                    Filled in once by every patient, before their first consultation. It always asks
+                    for their recording consent. You can reword that question, but it can&rsquo;t be
+                    removed.
                   </p>
                   {onboarding && (
                     <p className="mt-1 text-xs text-slate-500">

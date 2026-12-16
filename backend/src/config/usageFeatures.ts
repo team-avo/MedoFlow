@@ -56,6 +56,12 @@ export const USAGE_FEATURES = [
   },
   { key: 'scribe.recording_started', area: 'scribe', label: 'Consult recording started' },
   {
+    key: 'scribe.auto_ended',
+    area: 'scribe',
+    label: 'Recording auto-ended after silence',
+    auditActions: ['RECORDING_AUTO_ENDED'],
+  },
+  {
     key: 'scribe.draft_generated',
     area: 'scribe',
     label: 'Scribe draft generated',

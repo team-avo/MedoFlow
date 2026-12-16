@@ -2,11 +2,14 @@ import api from './api'
 
 export interface FormFieldDefinition {
   id: string
-  type: 'text' | 'textarea' | 'number' | 'checkbox' | 'select'
+  /** F9: `terms` is read, not answered. Its body lives in `content`. */
+  type: 'text' | 'textarea' | 'number' | 'checkbox' | 'select' | 'terms'
   label: string
   required?: boolean
   options?: { value: string; label: string }[]
   placeholder?: string
+  /** F9: the text of a terms block. Only a terms block has one. */
+  content?: string
   /** CTO-21: asked when this yes/no question is answered Yes. */
   followUp?: {
     label: string

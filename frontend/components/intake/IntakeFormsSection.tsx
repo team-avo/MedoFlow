@@ -12,7 +12,27 @@ import { Badge } from '@/components/ui/badge'
 import type { FormResponseItem } from '@/lib/formsApi'
 import type { FormFieldDefinition } from '@/lib/formsApi'
 import { format } from 'date-fns'
-import { FOLLOW_UP_SUFFIX } from '@/lib/schemas/clinicalRecords'
+import {
+  CONSENT_SNAPSHOT_SUFFIX,
+  FOLLOW_UP_SUFFIX,
+  RECORDING_CONSENT_FIELD_ID,
+  type ConsentSnapshot,
+} from '@/lib/schemas/clinicalRecords'
+
+/** F9: the sibling key holding the consent wording a patient was shown. */
+const CONSENT_SNAPSHOT_KEY = `${RECORDING_CONSENT_FIELD_ID}${CONSENT_SNAPSHOT_SUFFIX}`
+
+/**
+ * The wording stored with this response, if any. Responses submitted before F9
+ * carry none, and fall back to the template as they always did.
+ */
+const consentShown = (r: FormResponseItem): ConsentSnapshot | undefined => {
+  const raw = (r.responses as Record<string, unknown> | null | undefined)?.[CONSENT_SNAPSHOT_KEY]
+  if (!raw || typeof raw !== 'object') return undefined
+  const snap = raw as Partial<ConsentSnapshot>
+  if (typeof snap.label !== 'string') return undefined
+  return { label: snap.label, options: Array.isArray(snap.options) ? snap.options : [] }
+}
 
 function renderFieldValue(value: unknown, fieldDef?: FormFieldDefinition): React.ReactNode {
   if (value === null || value === undefined) return 'Not answered'
@@ -150,17 +170,31 @@ export function IntakeFormsSection({
                 <AccordionContent>
                   <div className="space-y-4 pt-2">
                     {Object.entries(r.responses ?? {}).map(([fieldId, value]) => {
+                      // F9: the consent wording this patient actually saw. It is a
+                      // sibling key, not an answer, so it is never a row of its own:
+                      // renderFieldValue has no branch for its shape and would print
+                      // "[object Object]".
+                      if (fieldId === CONSENT_SNAPSHOT_KEY) return null
                       // A follow-up answer is shown under its own question's label.
                       const parentId = fieldId.endsWith(FOLLOW_UP_SUFFIX)
                         ? fieldId.slice(0, -FOLLOW_UP_SUFFIX.length)
                         : null
                       const parent = parentId ? fieldMap.get(parentId) : undefined
                       const def = parent ?? fieldMap.get(fieldId)
-                      const label = parent?.followUp?.label ?? def?.label ?? fieldId
+                      // F9: for the consent answer, the wording stored with the
+                      // response beats the template's current wording, which the
+                      // clinic may have rewritten since. Both the question and the
+                      // option labels, or a historical 'yes' would be shown against
+                      // today's label for 'yes'.
+                      const shown =
+                        fieldId === RECORDING_CONSENT_FIELD_ID ? consentShown(r) : undefined
+                      const consentDef =
+                        shown?.options.length && def ? { ...def, options: shown.options } : def
+                      const label = shown?.label ?? parent?.followUp?.label ?? def?.label ?? fieldId
                       return (
                         <div key={fieldId}>
                           <p className="font-medium text-sm text-gray-700">{label}</p>
-                          <div className="mt-1">{renderFieldValue(value, def)}</div>
+                          <div className="mt-1">{renderFieldValue(value, consentDef)}</div>
                         </div>
                       )
                     })}

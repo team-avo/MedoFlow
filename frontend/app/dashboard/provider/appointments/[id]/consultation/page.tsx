@@ -5,7 +5,16 @@ import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import * as consultationApi from '@/lib/consultationApi'
 import * as aiScribeApi from '@/lib/aiScribeApi'
-import { contactLabel, createVisitRecord, getVisitByAppointment } from '@/lib/patientApi'
+import {
+  contactLabel,
+  createVisitRecord,
+  getPatientEntitlements,
+  getVisitByAppointment,
+} from '@/lib/patientApi'
+import { EntitlementsBadge } from '@/components/patient/EntitlementsBadge'
+import { SilentRecordingPrompt } from '@/components/consultation/SilentRecordingPrompt'
+import { useSilentRecordingPrompt } from '@/hooks/useSilentRecordingPrompt'
+import { DEFAULT_SILENCE_MS } from '@/lib/idleRecording'
 import { apiErrorOf, type ApiErrorInfo } from '@/lib/apiError'
 import { startConsultationRecordingFlow } from '@/lib/consultationRecordingFlow'
 import { useAudioRecorder } from '@/hooks/useAudioRecorder'
@@ -150,6 +159,9 @@ export default function ConsultationRoomPage() {
   // Handlers are defined further down; the autostart effect calls the latest.
   const handleStartRecordingRef = useRef<() => Promise<void>>(async () => undefined)
   const handleStartVideoCallRef = useRef<() => Promise<void>>(async () => undefined)
+  // F7 reaches the end chain through this: handleCallEnded is rebuilt every
+  // render, and the silence hook must not depend on its identity.
+  const handleCallEndedRef = useRef<() => void>(() => undefined)
 
   const recorder = useAudioRecorder()
   const toast = useAppToast()
@@ -167,6 +179,13 @@ export default function ConsultationRoomPage() {
   const { data: patientForms = [], isLoading: patientFormsLoading } = useQuery({
     queryKey: ['forms', 'patient', session?.patientId, session?.clinicId],
     queryFn: () => getPatientForms(session!.patientId, session?.clinicId),
+    enabled: !!session?.patientId,
+  })
+
+  // F6 (H11): entitlements feed the badge beside the patient's name.
+  const { data: entitlements } = useQuery({
+    queryKey: ['patient-entitlements', session?.patientId],
+    queryFn: () => getPatientEntitlements(session!.patientId),
     enabled: !!session?.patientId,
   })
 
@@ -401,6 +420,41 @@ export default function ConsultationRoomPage() {
 
   handleStartRecordingRef.current = handleStartRecording
   handleStartVideoCallRef.current = handleStartVideoCall
+  handleCallEndedRef.current = handleCallEnded
+
+  /**
+   * F7: a recording nobody stopped.
+   *
+   * Gated off while a Jitsi call is live. There the patient only reaches the
+   * microphone as speaker bleed, so a provider on headphones produces none at
+   * all and an ordinary consultation reads as silence; participant presence is
+   * the honest signal, and CTO-35 already watches it. F7 owns in-person and
+   * audio-only, CTO-35 owns video.
+   */
+  const silence = useSilentRecordingPrompt({
+    stream: recorder.stream,
+    active: recorder.isRecording && !videoActive,
+    onAutoEnd: () => {
+      const after = Math.round(DEFAULT_SILENCE_MS / 1000)
+      if (session) {
+        void consultationApi.recordingAutoEnded(session.id, after).catch(() => undefined)
+      }
+      toast.info('Nobody was speaking, so the recording ended and is being written up')
+      handleCallEndedRef.current()
+    },
+  })
+
+  // A new caption line is independent evidence that someone spoke, and costs
+  // nothing. Only ever used as a positive signal, never its absence.
+  // Depends on the caption count and on `note` alone. `silence` itself is a
+  // fresh object every render, and this page re-renders once a second while
+  // recording, so depending on it would mark activity every second and the
+  // room would never fall silent at all.
+  const captionCount = live.lines.length
+  const noteSpeech = silence.note
+  useEffect(() => {
+    if (captionCount > 0) noteSpeech()
+  }, [captionCount, noteSpeech])
 
   const handleStopRecording = async () => {
     if (!session) return
@@ -610,12 +664,16 @@ export default function ConsultationRoomPage() {
                 {overallStatusLabel}
               </div>
               <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Consultation Room</h1>
-              <p className="max-w-xl text-sm leading-relaxed text-white/70 sm:text-base">
-                {session.patient?.name ?? 'Patient'}
-                {session.appointment?.startTime
-                  ? ` · ${formatDateTime(session.appointment.startTime)}`
-                  : ''}
-              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="max-w-xl text-sm leading-relaxed text-white/70 sm:text-base">
+                  {session.patient?.name ?? 'Patient'}
+                  {session.appointment?.startTime
+                    ? ` · ${formatDateTime(session.appointment.startTime)}`
+                    : ''}
+                </p>
+                {/* F6 (H11): the same entitlements badge the appointment page shows. */}
+                <EntitlementsBadge entitlements={entitlements} onDark />
+              </div>
             </div>
 
             {/* Status strip */}
@@ -659,6 +717,16 @@ export default function ConsultationRoomPage() {
           onUpload: () => void handleUploadAndTranscribe(),
         }}
       />
+
+      {/* F7: asks before ending a recording nobody is talking into. Below the
+          sticky controls in normal flow, so it never covers Stop recording. */}
+      <div className="mb-6">
+        <SilentRecordingPrompt
+          secondsLeft={silence.secondsLeft}
+          onKeep={silence.keepRecording}
+          onEnd={silence.endNow}
+        />
+      </div>
 
       {/* Error banner */}
       {error && (
@@ -985,6 +1053,12 @@ export default function ConsultationRoomPage() {
               stats={live.stats}
             />
           )}
+          {/* F1: the patient's onboarding answers and this visit's intake form */}
+          <IntakeFormsSection
+            responses={patientForms}
+            appointmentId={appointmentId}
+            isLoading={patientFormsLoading}
+          />
           {/* Patient context */}
           <AppCard className="overflow-hidden border border-[#E5E7EB] shadow-none">
             <AppCardHeader className="border-b border-[#E5E7EB] bg-gradient-to-r from-white to-[#F8FAFC] py-4">
@@ -1061,13 +1135,6 @@ export default function ConsultationRoomPage() {
               </div>
             </AppCardContent>
           </AppCard>
-          {/* F1: the patient's onboarding answers and this visit's intake form */}
-          <IntakeFormsSection
-            responses={patientForms}
-            appointmentId={appointmentId}
-            isLoading={patientFormsLoading}
-          />
-
           {/* Patient join link */}
           {session.joinToken && (
             <AppCard className="relative overflow-hidden border-none bg-gradient-to-br from-[#1E3A5F] via-[#23436B] to-[#0F766E] text-white shadow-card">

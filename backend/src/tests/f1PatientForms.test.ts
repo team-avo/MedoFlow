@@ -5,8 +5,9 @@
  *  - The two new message bodies follow the F2 privacy rule: the clinic, a time
  *    and a link, nothing else.
  *  - When the doctor's intake form is due.
- *  - The recording-consent question on the onboarding form can't be removed,
- *    reworded or made optional.
+ *  - The recording-consent question on the onboarding form can't be removed or
+ *    have the meaning of its answers changed; F9 lets a clinic reword it.
+ *  - F9: the per-response consent-wording snapshot, and terms blocks.
  */
 import { describe, expect, it } from 'vitest'
 import { preVisitForm, registrationForm } from '../services/messaging/templates'
@@ -18,9 +19,12 @@ import {
   RECORDING_CONSENT_FIELD,
 } from '../config/defaultPatientForms'
 import {
+  CONSENT_SNAPSHOT_SUFFIX,
+  answerProblems,
   consentFieldProblem,
   formTemplateCreateSchema,
   myIntakeUpdateSchema,
+  stampConsentWording,
 } from '../validation/clinicalRecordsSchemas'
 
 const FORBIDDEN = [
@@ -111,19 +115,80 @@ describe('the recording-consent question on the onboarding form', () => {
     expect(consentFieldProblem(fields)).toBeNull()
   })
 
-  it('may move, but not go, change wording, lose an option, or become optional', () => {
+  const relabelled = (yes: string, no: string) => [
+    {
+      ...RECORDING_CONSENT_FIELD,
+      options: [
+        { value: 'yes', label: yes },
+        { value: 'no', label: no },
+      ],
+    },
+  ]
+
+  it('F9: may move and be reworded, question and both answers alike', () => {
     expect(consentFieldProblem([RECORDING_CONSENT_FIELD])).toBeNull()
-    expect(consentFieldProblem([])).not.toBeNull()
     expect(
       consentFieldProblem([{ ...RECORDING_CONSENT_FIELD, label: 'May we record?' }])
+    ).toBeNull()
+    expect(consentFieldProblem(relabelled('I agree', 'I do not agree'))).toBeNull()
+    // placeholder is cosmetic on a select and never read, so it left the key.
+    expect(
+      consentFieldProblem([{ ...RECORDING_CONSENT_FIELD, placeholder: 'Pick one' }])
+    ).toBeNull()
+  })
+
+  it('F9: but not go, nor change what its answers mean', () => {
+    expect(consentFieldProblem([])).not.toBeNull()
+    expect(consentFieldProblem('not a list')).not.toBeNull()
+    // an option VALUE is the consent signal itself
+    expect(
+      consentFieldProblem([
+        {
+          ...RECORDING_CONSENT_FIELD,
+          options: [
+            { value: 'agree', label: 'Yes, I agree' },
+            { value: 'no', label: 'No, do not record' },
+          ],
+        },
+      ])
+    ).not.toBeNull()
+    // reordered, so a stored 'yes' would sit in the No slot
+    expect(
+      consentFieldProblem([
+        { ...RECORDING_CONSENT_FIELD, options: [...RECORDING_CONSENT_FIELD.options].reverse() },
+      ])
     ).not.toBeNull()
     expect(
       consentFieldProblem([
         { ...RECORDING_CONSENT_FIELD, options: [RECORDING_CONSENT_FIELD.options[0]] },
       ])
     ).not.toBeNull()
+    expect(
+      consentFieldProblem([
+        {
+          ...RECORDING_CONSENT_FIELD,
+          options: [...RECORDING_CONSENT_FIELD.options, { value: 'maybe', label: 'Later' }],
+        },
+      ])
+    ).not.toBeNull()
+    // an unanswered consent reads as null, which getConsentState treats as
+    // "no answer from the form", not as a refusal.
     expect(consentFieldProblem([{ ...RECORDING_CONSENT_FIELD, required: false }])).not.toBeNull()
-    expect(consentFieldProblem('not a list')).not.toBeNull()
+    expect(consentFieldProblem([{ ...RECORDING_CONSENT_FIELD, type: 'text' }])).not.toBeNull()
+    // a follow-up would store a key nothing downstream reads
+    expect(
+      consentFieldProblem([
+        {
+          ...RECORDING_CONSENT_FIELD,
+          followUp: { label: 'Which?', options: [{ value: 'a', label: 'A' }] },
+        },
+      ])
+    ).not.toBeNull()
+  })
+
+  it('F9: both answers must be worded, and must read differently', () => {
+    expect(consentFieldProblem(relabelled('I agree', 'I agree'))).toMatch(/read differently/)
+    expect(consentFieldProblem(relabelled('   ', 'No'))).toMatch(/need wording/)
   })
 
   it('the create schema enforces it for onboarding forms only', () => {
@@ -136,6 +201,17 @@ describe('the recording-consent question on the onboarding form', () => {
     expect(formTemplateCreateSchema.safeParse({ ...general, kind: 'ONBOARDING' }).success).toBe(
       false
     )
+    // F9: a reworded onboarding form now parses.
+    expect(
+      formTemplateCreateSchema.safeParse({
+        ...general,
+        kind: 'ONBOARDING',
+        fields: [
+          { id: 'a', type: 'text', label: 'A' },
+          { ...RECORDING_CONSENT_FIELD, label: 'May we record your visit?' },
+        ],
+      }).success
+    ).toBe(true)
     expect(
       formTemplateCreateSchema.safeParse({ ...general, kind: 'ONBOARDING', fields }).success
     ).toBe(true)
@@ -154,5 +230,90 @@ describe("the doctor's intake form", () => {
     for (const leadMinutes of [14, 121, 30.5, '30', null])
       expect(myIntakeUpdateSchema.safeParse({ leadMinutes }).success).toBe(false)
     expect(myIntakeUpdateSchema.safeParse({ kind: 'GENERAL' }).success).toBe(false)
+  })
+})
+
+// ── F9: the consent-wording snapshot ────────────────────────────────────────
+
+describe('stampConsentWording (F9)', () => {
+  const KEY = `recordingConsent${CONSENT_SNAPSHOT_SUFFIX}`
+  const reworded = {
+    ...RECORDING_CONSENT_FIELD,
+    label: 'May we record your visit?',
+    options: [
+      { value: 'yes', label: 'Please do' },
+      { value: 'no', label: 'Please do not' },
+    ],
+  }
+  const answers = { recordingConsent: 'yes', allergies: 'none' }
+
+  it('keeps the question AND the answer wording the patient saw', () => {
+    const out = stampConsentWording('ONBOARDING', [reworded], answers)
+    expect(out[KEY]).toEqual({
+      label: 'May we record your visit?',
+      options: [
+        { value: 'yes', label: 'Please do' },
+        { value: 'no', label: 'Please do not' },
+      ],
+    })
+    // the answers themselves are untouched
+    expect(out.recordingConsent).toBe('yes')
+    expect(out.allergies).toBe('none')
+  })
+
+  it('overwrites anything the client sent under that key', () => {
+    const forged = { ...answers, [KEY]: { label: 'You agreed to everything', options: [] } }
+    const out = stampConsentWording('ONBOARDING', [reworded], forged)
+    expect(out[KEY]).toEqual({
+      label: 'May we record your visit?',
+      options: reworded.options,
+    })
+  })
+
+  it('does nothing for a form that is not the onboarding form', () => {
+    expect(stampConsentWording('GENERAL', [reworded], answers)).toEqual(answers)
+    expect(stampConsentWording('INTAKE', [reworded], answers)).toEqual(answers)
+  })
+
+  it('does nothing when the consent question or its answer is absent', () => {
+    expect(stampConsentWording('ONBOARDING', [], answers)).toEqual(answers)
+    expect(stampConsentWording('ONBOARDING', [reworded], { allergies: 'none' })).toEqual({
+      allergies: 'none',
+    })
+  })
+
+  it('is rejected when a client supplies it, so it can only come from the server', () => {
+    const fields = [RECORDING_CONSENT_FIELD] as never
+    expect(answerProblems(fields, { recordingConsent: 'yes' })).toEqual([])
+    // Cast: the key is deliberately not a valid answer shape, which is the point.
+    const forged = { recordingConsent: 'yes', [KEY]: 'x' } as never
+    expect(answerProblems(fields, forged)).toEqual([`Unknown field "${KEY}"`])
+  })
+})
+
+// ── F9: terms blocks ────────────────────────────────────────────────────────
+
+describe('terms blocks (F9)', () => {
+  const terms = {
+    id: 'clinicTerms',
+    type: 'terms',
+    label: 'Recording and your notes',
+    content: 'A paragraph the patient reads.',
+  }
+  const question = { id: 'allergies', type: 'text', label: 'Any allergies?', required: true }
+  const fields = [terms, question] as never
+
+  it('is never required and never asked about', () => {
+    expect(answerProblems(fields, { allergies: 'none' })).toEqual([])
+  })
+
+  it('cannot be answered', () => {
+    expect(answerProblems(fields, { allergies: 'none', clinicTerms: 'ok' })).toEqual([
+      'Unknown field "clinicTerms"',
+    ])
+  })
+
+  it('does not excuse a real question after it', () => {
+    expect(answerProblems(fields, {})).toEqual(['Any allergies? is required'])
   })
 })
