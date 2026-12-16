@@ -35,6 +35,7 @@ import {
 import type { DateRangeOption, DateRange } from '@/components/ui-system/DateRangeFilter'
 import { PageContainer } from '@/components/layout'
 import { BookingSetupSteps } from '@/components/dashboard/BookingSetupSteps'
+import { PaymentsSettingsCard } from '@/components/dashboard/PaymentsSettingsCard'
 import {
   Dialog,
   DialogContent,
@@ -399,6 +400,9 @@ export default function ServicesPage() {
       />
 
       <BookingSetupSteps />
+
+      {/* F11: when the clinic takes the money, read beside the prices. */}
+      {canEdit && <PaymentsSettingsCard />}
 
       <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
         <KPIStatCard

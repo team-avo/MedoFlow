@@ -1,11 +1,21 @@
 'use client'
 
 /**
- * Pay for a held appointment: summary, hold countdown, optional shipping
- * address, then Stripe Elements (or the demo / manual confirm buttons when no
- * PaymentIntent is available). Used by the standalone /payment/[id] page and
- * inline as the last step of the booking flow, so the patient never leaves
- * the clinic's booking page to pay.
+ * Pay for an appointment: summary, optional shipping address, then Stripe
+ * Elements (or the demo / manual confirm buttons when no PaymentIntent is
+ * available). Used by the standalone /payment/[id] page and inline as the last
+ * step of the booking flow, so the patient never leaves the clinic's booking
+ * page to pay.
+ *
+ * Two variants, because F11 pays for a different kind of thing:
+ *
+ *  - 'hold' (the default, and byte for byte what it was before F11): a booking
+ *    held open while the card goes through. There is a countdown, and if it
+ *    reaches zero the slot is gone.
+ *  - 'due': a visit that is already confirmed and simply has not been paid for
+ *    yet. There is no countdown and no Cancel, because the visit stands
+ *    whether or not the patient pays today, and Cancel would stamp FAILED on a
+ *    confirmed appointment.
  */
 import React, { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
@@ -29,14 +39,16 @@ const stripePromise = loadStripe(
   process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || 'pk_test_placeholder'
 )
 
-type PaymentStatus = 'NONE' | 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED' | 'PARTIALLY_REFUNDED'
-
 type PaymentAppointment = PatientAppointmentDetail & {
-  paymentStatus?: PaymentStatus
-  bookingHoldExpiresAt?: string | null
-  priceAtBooking: string
   service: PatientAppointmentDetail['service'] & { defaultPrice?: string }
 }
+
+/**
+ * F11: a payment link is good until 12 hours after the visit starts. Same
+ * constant as PAY_LINK_GRACE_MS in backend/src/services/followUpLinkService.ts;
+ * this side only says it, the server is what enforces it.
+ */
+const PAY_BY_GRACE_MS = 12 * 60 * 60 * 1000
 
 function formatAmount(amount: string | number | undefined | null) {
   if (amount == null) return '-'
@@ -57,6 +69,11 @@ export interface AppointmentPaymentProps {
   secondaryAction?: { label: string; onClick: () => void }
   /** The hold expired: let the host pick a new time instead of linking to /book. */
   onPickNewTime?: () => void
+  /**
+   * F11: 'due' is a confirmed visit that has not been paid for. Defaults to
+   * 'hold' so the booking flow and /payment/[id] are unchanged.
+   */
+  variant?: 'hold' | 'due'
 }
 
 export function AppointmentPayment({
@@ -66,7 +83,9 @@ export function AppointmentPayment({
   showSummary = true,
   secondaryAction,
   onPickNewTime,
+  variant = 'hold',
 }: AppointmentPaymentProps) {
+  const isDue = variant === 'due'
   const {
     data: appointment,
     isLoading,
@@ -97,10 +116,14 @@ export function AppointmentPayment({
   }, [slotExpiry])
 
   const isExpired = remainingSeconds !== null && remainingSeconds <= 0
-  const shouldLoadPaymentIntent =
-    appointment?.paymentStatus === 'PENDING' &&
-    appointment?.status === 'PENDING_PAYMENT' &&
-    !isExpired
+  // A follow-up booked at a consultation has paymentStatus 'NONE', not
+  // 'PENDING', so the unpaid check is `!== 'PAID'` and never `=== 'PENDING'`.
+  const shouldLoadPaymentIntent = isDue
+    ? appointment?.paymentStatus !== 'PAID' &&
+      (appointment?.status === 'CONFIRMED' || appointment?.status === 'PENDING_PAYMENT')
+    : appointment?.paymentStatus === 'PENDING' &&
+      appointment?.status === 'PENDING_PAYMENT' &&
+      !isExpired
 
   const { data: paymentIntent, isLoading: paymentIntentLoading } = useQuery({
     queryKey: ['payment', 'intent', appointmentId],
@@ -163,9 +186,14 @@ export function AppointmentPayment({
     )
   }
 
-  const showExpiredBanner = isExpired || appointment.paymentStatus !== 'PENDING'
+  // In 'due' the only thing that closes the form is the visit already being
+  // paid for. Nothing expires under the patient: the appointment is theirs.
+  const showExpiredBanner = isDue
+    ? appointment.paymentStatus === 'PAID'
+    : isExpired || appointment.paymentStatus !== 'PENDING'
   const minutes = remainingSeconds != null ? Math.floor(remainingSeconds / 60) : 0
   const seconds = remainingSeconds != null ? remainingSeconds % 60 : 0
+  const payBy = new Date(new Date(appointment.startTime).getTime() + PAY_BY_GRACE_MS)
 
   return (
     <div className="space-y-6" data-testid="appointment-payment">
@@ -205,56 +233,79 @@ export function AppointmentPayment({
         </section>
       )}
 
-      <section className="rounded-lg border border-dashed border-primary-200 bg-primary-50/60 p-5 text-center">
-        <p className="text-xs font-medium uppercase tracking-wide text-primary-700">
-          Time remaining to confirm
-        </p>
-        <p className="mt-3 text-4xl font-semibold tabular-nums text-primary-800 sm:text-5xl">
-          {slotExpiry ? (
-            <>
-              {String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}
-            </>
-          ) : (
-            '--:--'
-          )}
-        </p>
-        {showExpiredBanner ? (
-          appointment.paymentStatus === 'PAID' ? (
-            <p className="mt-3 text-sm text-red-700">
-              Payment already completed for this appointment.
+      {isDue ? (
+        <section
+          data-testid="payment-due-note"
+          className="rounded-lg border border-dashed border-primary-200 bg-primary-50/60 p-5 text-center"
+        >
+          {appointment.paymentStatus === 'PAID' ? (
+            <p className="text-sm font-medium text-emerald-700">
+              This appointment has been paid for. Thank you.
             </p>
           ) : (
-            // F1.1: an expired reservation is a recoverable state, the
-            // slot was released, so send the patient straight back to
-            // pick another time (IDs only in the URL).
-            <div role="status" data-testid="hold-expired" className="mt-3 space-y-3">
-              <p className="text-sm text-red-700">
-                Your reservation expired and the time was released.
+            <>
+              <p className="text-sm font-medium text-primary-800">
+                Pay any time before {formatDateTime(payBy.toISOString())}.
               </p>
-              {onPickNewTime ? (
-                <button
-                  type="button"
-                  onClick={onPickNewTime}
-                  className="inline-block rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700"
-                >
-                  Pick a new time
-                </button>
-              ) : (
-                <Link
-                  href={`/book/${appointment.serviceId}?clinicId=${encodeURIComponent(appointment.clinicId)}`}
-                  className="inline-block rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700"
-                >
-                  Pick a new time
-                </Link>
-              )}
-            </div>
-          )
-        ) : (
-          <p className="mt-3 text-xs text-primary-700">
-            If the timer reaches zero, this slot will be released and you may need to rebook.
+              <p className="mt-2 text-xs text-primary-700">
+                Your appointment is confirmed either way. If you would rather pay at the clinic,
+                there is nothing you need to do here.
+              </p>
+            </>
+          )}
+        </section>
+      ) : (
+        <section className="rounded-lg border border-dashed border-primary-200 bg-primary-50/60 p-5 text-center">
+          <p className="text-xs font-medium uppercase tracking-wide text-primary-700">
+            Time remaining to confirm
           </p>
-        )}
-      </section>
+          <p className="mt-3 text-4xl font-semibold tabular-nums text-primary-800 sm:text-5xl">
+            {slotExpiry ? (
+              <>
+                {String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}
+              </>
+            ) : (
+              '--:--'
+            )}
+          </p>
+          {showExpiredBanner ? (
+            appointment.paymentStatus === 'PAID' ? (
+              <p className="mt-3 text-sm text-red-700">
+                Payment already completed for this appointment.
+              </p>
+            ) : (
+              // F1.1: an expired reservation is a recoverable state, the
+              // slot was released, so send the patient straight back to
+              // pick another time (IDs only in the URL).
+              <div role="status" data-testid="hold-expired" className="mt-3 space-y-3">
+                <p className="text-sm text-red-700">
+                  Your reservation expired and the time was released.
+                </p>
+                {onPickNewTime ? (
+                  <button
+                    type="button"
+                    onClick={onPickNewTime}
+                    className="inline-block rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700"
+                  >
+                    Pick a new time
+                  </button>
+                ) : (
+                  <Link
+                    href={`/book/${appointment.serviceId}?clinicId=${encodeURIComponent(appointment.clinicId)}`}
+                    className="inline-block rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700"
+                  >
+                    Pick a new time
+                  </Link>
+                )}
+              </div>
+            )
+          ) : (
+            <p className="mt-3 text-xs text-primary-700">
+              If the timer reaches zero, this slot will be released and you may need to rebook.
+            </p>
+          )}
+        </section>
+      )}
 
       {(confirmMutation.error || failMutation.error || demoConfirmMutation.error) && (
         <div
@@ -337,14 +388,19 @@ export function AppointmentPayment({
               <span />
             )}
             <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
-              <button
-                type="button"
-                onClick={() => failMutation.mutate()}
-                disabled={isSubmitting || showExpiredBanner}
-                className="w-full rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 sm:w-auto"
-              >
-                Cancel payment
-              </button>
+              {/* Not in 'due': failPayment stamps paymentStatus FAILED, and
+                  this visit is confirmed. A patient who does not want to pay
+                  online simply leaves the page. */}
+              {!isDue && (
+                <button
+                  type="button"
+                  onClick={() => failMutation.mutate()}
+                  disabled={isSubmitting || showExpiredBanner}
+                  className="w-full rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 sm:w-auto"
+                >
+                  Cancel payment
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => demoConfirmMutation.mutate()}

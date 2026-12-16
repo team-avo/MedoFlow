@@ -9,6 +9,7 @@ import {
   ShoppingBag,
   Ticket,
   Receipt,
+  Bell,
   User as UserIcon,
   LayoutDashboard,
 } from 'lucide-react'
@@ -24,6 +25,9 @@ const NAV = [
   { href: '/account/purchases', label: 'Purchases', icon: ShoppingBag },
   { href: '/account/subscriptions', label: 'Subscriptions', icon: Ticket },
   { href: '/account/billing', label: 'Billing', icon: Receipt },
+  // F11: where a payment link, and anything else the clinic sends about an
+  // appointment, lands inside the portal.
+  { href: '/account/notifications', label: 'Notifications', icon: Bell },
   { href: '/account/profile', label: 'Profile', icon: UserIcon, tourId: 'account-profile' },
 ]
 

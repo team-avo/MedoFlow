@@ -61,6 +61,8 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { AddServiceDialog } from '@/components/invoice/AddServiceDialog'
+import { RemindToPayButton } from '@/components/appointments/RemindToPayButton'
+import { canRemindToPay } from '@/lib/paymentApi'
 import { IntakeFormsSection } from '@/components/intake/IntakeFormsSection'
 import { PatientRecordSheet } from '@/components/patient/PatientRecordSheet'
 import { EntitlementsBadge } from '@/components/patient/EntitlementsBadge'
@@ -157,6 +159,8 @@ export default function ProviderAppointmentDetailPage() {
   })
 
   const invoice = invoices[0] ?? null
+  // F11: the nudge sits with the money, not in the clinical hero.
+  const showRemindToPay = !!appointment && canRemindToPay(appointment)
 
   if (appointmentLoading || !appointment) {
     return (
@@ -485,6 +489,11 @@ export default function ProviderAppointmentDetailPage() {
                 >
                   Create Manual Invoice
                 </AppButton>
+                {showRemindToPay && (
+                  <div className="mt-5 border-t border-dashed border-slate-200 pt-5">
+                    <RemindToPayButton appointmentId={id} />
+                  </div>
+                )}
               </AppCard>
             ) : (
               <StickySummaryPanel
@@ -517,6 +526,7 @@ export default function ProviderAppointmentDetailPage() {
                         View Full Invoice
                       </Link>
                     </AppButton>
+                    {showRemindToPay && <RemindToPayButton appointmentId={id} />}
                   </div>
                 }
               />

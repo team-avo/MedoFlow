@@ -1533,7 +1533,10 @@ export const getAppointmentById = async (
       providerId?: string
     },
     include: {
-      clinic: { select: { id: true, name: true } },
+      // collectPaymentBeforeVisit is clinic policy, not PHI: the staff screen
+      // uses it to decide whether Remind patient is offered at all, and the
+      // patient's own page uses it to say why they were asked to pay (F11).
+      clinic: { select: { id: true, name: true, collectPaymentBeforeVisit: true } },
       location: { select: { id: true, name: true } },
       provider: {
         include: {

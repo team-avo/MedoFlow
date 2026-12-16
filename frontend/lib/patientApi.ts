@@ -23,6 +23,15 @@ export interface PatientAppointment {
   endTime: string
   status: AppointmentStatus
   priceAtBooking: string
+  /**
+   * F11: the API has always returned this; it was simply never declared, so
+   * every caller cast around the gap. A follow-up booked at a consultation
+   * reads 'NONE', not 'PENDING', which is why a check for unpaid has to be
+   * `!== 'PAID'` and never `=== 'PENDING'`.
+   */
+  paymentStatus?: PatientPaymentStatus
+  /** The hold on a booking being paid for. Null on a confirmed visit. */
+  bookingHoldExpiresAt?: string | null
   createdAt: string
   updatedAt: string
   location: { id: string; name: string }
@@ -38,8 +47,21 @@ export interface PatientAppointment {
   recurringSeriesId?: string | null
 }
 
+export type PatientPaymentStatus =
+  | 'NONE'
+  | 'PENDING'
+  | 'PAID'
+  | 'FAILED'
+  | 'REFUNDED'
+  | 'PARTIALLY_REFUNDED'
+
 export interface PatientAppointmentDetail extends PatientAppointment {
-  clinic: { id: string; name: string }
+  /**
+   * collectPaymentBeforeVisit is clinic policy, not PHI (F11): the staff screen
+   * reads it to decide whether Remind patient is offered at all. Optional,
+   * because older responses and test fixtures do not carry it.
+   */
+  clinic: { id: string; name: string; collectPaymentBeforeVisit?: boolean }
   service: {
     id: string
     name: string

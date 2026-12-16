@@ -7,6 +7,10 @@ export interface ClinicAdminSummary {
   subscriptionPlan: string
   /** F1: the consultation room waits for the patient's onboarding form. */
   requireOnboardingForm?: boolean
+  /** F11: ask the patient to pay before the visit. Never blocks the visit. */
+  collectPaymentBeforeVisit?: boolean
+  /** F11: hours before the visit to send the link. Null sends it at booking. */
+  paymentLinkLeadHours?: number | null
   launchLocation: {
     id: string
     name: string
@@ -51,11 +55,21 @@ export const updateClinic = async (payload: {
   name?: string
   email?: string
   requireOnboardingForm?: boolean
+  /** F11: null is meaningful, it means "send the link as soon as it is booked". */
+  collectPaymentBeforeVisit?: boolean
+  paymentLinkLeadHours?: number | null
 }) => {
   const { data } = await api.put<{
     success: boolean
     data: {
-      clinic: { id: string; name: string; email: string; requireOnboardingForm?: boolean }
+      clinic: {
+        id: string
+        name: string
+        email: string
+        requireOnboardingForm?: boolean
+        collectPaymentBeforeVisit?: boolean
+        paymentLinkLeadHours?: number | null
+      }
     }
   }>('/clinics/current', payload)
   return data.data.clinic

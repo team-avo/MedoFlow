@@ -12,12 +12,18 @@ export interface AppNotification {
   createdAt: string
 }
 
-export async function getNotifications(): Promise<{
+/**
+ * F11: `limit` lets the patient's list page ask for more than the bell's 20.
+ * The bell passes nothing and is unchanged. Both share the ['notifications']
+ * query-key family, so one invalidation refreshes whichever is on screen.
+ */
+export async function getNotifications(limit?: number): Promise<{
   notifications: AppNotification[]
   unread: number
 }> {
   const { data } = await api.get<{ data: { notifications: AppNotification[]; unread: number } }>(
-    '/notifications'
+    '/notifications',
+    { params: limit ? { limit } : undefined }
   )
   return data.data
 }
