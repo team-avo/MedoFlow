@@ -72,6 +72,24 @@ export interface AppTableProps<T> {
   mobileCardMode?: boolean
   /** Row click (both modes). Makes the row/card interactive + keyboard-accessible. */
   onRowClick?: (item: T) => void
+  /**
+   * What activating the row does, for a screen reader: "Open Ada Lovelace's
+   * visit". Required in spirit whenever `onRowClick` is set, and the reason
+   * is worth stating, because getting it wrong is invisible on screen.
+   *
+   * A clickable row must NOT be `role="button"`. Two things break when it is.
+   * Inside a table it replaces the row semantics, so a screen reader loses
+   * the grid and the column headers go with it. And a button's accessible
+   * name is computed from its contents, so the row's name becomes every
+   * cell's text run together: the patient, the date, the service, the status
+   * and the labels of every control in the actions column. That name is
+   * unusable read aloud, and it makes every by-name query ambiguous, because
+   * the row then answers to the name of each button inside it.
+   *
+   * So the row stays a row, takes focus, and says what it does through this
+   * label.
+   */
+  rowLabel?: (item: T) => string
 }
 
 /**
@@ -84,8 +102,8 @@ function fromInteractiveChild(target: EventTarget | null, row: EventTarget | nul
   const interactive = target.closest(
     'a,button,input,select,textarea,label,[role="button"],[role="dialog"]'
   )
-  // The row itself carries role="button" when it is clickable, so it matches
-  // the selector above. Matching the row is not "a control inside the row".
+  // A clickable mobile card carries role="button" itself, so it matches the
+  // selector above. Matching the row is not "a control inside the row".
   return !!interactive && interactive !== row
 }
 
@@ -100,6 +118,7 @@ export function AppTable<T>({
   className,
   mobileCardMode = false,
   onRowClick,
+  rowLabel,
 }: AppTableProps<T>) {
   const showEmpty = data.length === 0
   const tableShell = (
@@ -144,8 +163,8 @@ export function AppTable<T>({
                 key={keyExtractor(item)}
                 {...(onRowClick
                   ? {
-                      role: 'button' as const,
                       tabIndex: 0,
+                      'aria-label': rowLabel?.(item),
                       onClick: (event: React.MouseEvent<HTMLTableRowElement>) => {
                         if (fromInteractiveChild(event.target, event.currentTarget)) return
                         onRowClick(item)
@@ -243,6 +262,7 @@ export function AppTable<T>({
               <div
                 key={keyExtractor(item)}
                 role="button"
+                aria-label={rowLabel?.(item)}
                 tabIndex={0}
                 onClick={(event) => {
                   if (fromInteractiveChild(event.target, event.currentTarget)) return

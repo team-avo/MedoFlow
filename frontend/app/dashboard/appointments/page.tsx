@@ -233,6 +233,13 @@ export default function AppointmentsPage() {
                     : `/dashboard/provider/appointments/${apt.id}`
                 )
               }
+              // Without this the row would answer to the name of everything
+              // inside it. See AppTable's rowLabel.
+              rowLabel={(apt) =>
+                isPatient
+                  ? `Open the visit on ${formatDateTime(apt.startTime)}`
+                  : `Open ${(apt as ProviderAppointment).patient?.name ?? 'this patient'}'s visit on ${formatDateTime(apt.startTime)}`
+              }
               columns={[
                 {
                   key: 'patient',

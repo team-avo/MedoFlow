@@ -450,7 +450,6 @@ export function NewAppointmentDialog({
                   <AppFormField
                     label="Email"
                     htmlFor="new-patient-email"
-                    required
                     descriptionBelow
                     description="Email or phone: at least one."
                     error={contactTouched && !contactValid ? CONTACT_REQUIRED : undefined}
@@ -467,7 +466,6 @@ export function NewAppointmentDialog({
                   <AppFormField
                     label="Phone"
                     htmlFor="new-patient-phone"
-                    required
                     descriptionBelow
                     description="Email or phone: at least one."
                     error={contactTouched && !contactValid ? CONTACT_REQUIRED : undefined}

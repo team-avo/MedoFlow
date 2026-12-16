@@ -45,6 +45,7 @@ function renderTable(onRowClick: (r: (typeof rows)[number]) => void, onAction = 
       data={rows}
       keyExtractor={(r) => r.id}
       onRowClick={onRowClick}
+      rowLabel={(r) => `Open ${r.patient}'s visit`}
       columns={[
         { key: 'patient', header: 'Patient', render: (r) => r.patient },
         {
@@ -72,7 +73,7 @@ describe('a clickable row', () => {
   it('is reachable and operable from the keyboard', () => {
     const onRowClick = vi.fn()
     renderTable(onRowClick)
-    const row = screen.getAllByRole('button', { name: /Ada Lovelace/ })[0]!
+    const row = screen.getByRole('row', { name: "Open Ada Lovelace's visit" })
     expect(row).toHaveAttribute('tabindex', '0')
 
     fireEvent.keyDown(row, { key: 'Enter' })
@@ -92,6 +93,22 @@ describe('a clickable row', () => {
     expect(onAction).toHaveBeenCalledWith('a1')
     // Cancelling a series must not also navigate away from the list.
     expect(onRowClick).not.toHaveBeenCalled()
+  })
+
+  it('stays a row, and does not answer to the name of the buttons inside it', () => {
+    // The defect this pins: with role="button" on the <tr>, the row's
+    // accessible name is computed from its contents, so it became "Ada
+    // Lovelace Cancel series" and answered to a query for the button. An
+    // e2e caught it by clicking the row instead of the cancel button and
+    // navigating away before the confirm dialog could open. It also costs a
+    // screen-reader user the table: a row that is a button is not a row.
+    renderTable(vi.fn())
+    const named = screen.getAllByRole('button', { name: 'Cancel series' })
+    for (const el of named) expect(el.tagName).toBe('BUTTON')
+
+    const row = screen.getByRole('row', { name: "Open Ada Lovelace's visit" })
+    expect(row.tagName).toBe('TR')
+    expect(row).not.toHaveAttribute('role')
   })
 })
 

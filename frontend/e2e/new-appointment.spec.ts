@@ -113,8 +113,8 @@ test('the owner books a new walk-in patient now, collecting at the desk', async 
   const dialog = page.getByRole('dialog')
 
   await dialog.getByRole('button', { name: 'Add new patient' }).click()
-  await dialog.getByLabel('Patient name').fill('Wanda Walkin')
-  await dialog.getByLabel('Patient email').fill('wanda@example.test')
+  await dialog.getByLabel('Full name').fill('Wanda Walkin')
+  await dialog.getByLabel('Email', { exact: true }).fill('wanda@example.test')
   await dialog.getByLabel('Service').selectOption('svc-1')
   await dialog.getByLabel('Clinician').selectOption('prov-1')
   await dialog.getByRole('button', { name: 'Walk-in, now' }).click()
