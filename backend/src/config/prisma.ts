@@ -84,6 +84,7 @@ export const CLINIC_SCOPED_MODELS = new Set([
   'Membership',
   'Package',
   'PatientClinicMembership',
+  'PatientCollectiveSummary',
   'PatientCommerceProfile',
   'PatientFile',
   'PatientPackage',

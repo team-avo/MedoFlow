@@ -32,6 +32,11 @@ export const ENCRYPTED_FIELDS: Readonly<Record<string, Readonly<Record<string, F
   RxOrderLine: { rawText: 's', dose: 's' },
   // F2: what the provider and patient said about coming back.
   FollowUpProposal: { rawText: 's' },
+  // F12: the rolling summary of a patient's whole history. Clinical free text,
+  // so it is sealed; `coveredVisitIds` beside it stays in the clear because an
+  // encrypted column cannot be filtered on and the provenance has to be
+  // checkable against the visits it names.
+  PatientCollectiveSummary: { summary: 's' },
   PatientCommerceProfile: {
     shippingName: 's',
     shippingLine1: 's',

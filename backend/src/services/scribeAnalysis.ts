@@ -319,3 +319,47 @@ export async function labelSpeakers(
   if (labelled.length < transcript.trim().length * 0.6) return transcript
   return labelled
 }
+
+// ---------------------------------------------------------------------------
+// F12: the rolling summary of a patient's whole history with the clinic
+// ---------------------------------------------------------------------------
+
+/**
+ * One plain-prose summary of everything the clinic has approved about one
+ * patient. Modelled on `labelSpeakers` rather than `generateAnalysis`: a
+ * single system prompt at temperature 0 returning text, not a JSON tree.
+ *
+ * The instruction not to invent is load-bearing. This text is read by a
+ * clinician before a consultation, so a plausible sentence with no visit
+ * behind it is worse than a short summary.
+ */
+const COLLECTIVE_SUMMARY_PROMPT = `You are a clinical documentation assistant. You are given the approved notes from a patient's previous visits to one clinic, newest first.
+Write a single summary of this patient's history for the clinician about to see them.
+Rules:
+- Use only what the notes say. Never infer, extrapolate or add a diagnosis, medication, dose or date that is not written there.
+- Lead with the active problems and what is currently being done about them.
+- Then note what has changed over time, and anything outstanding or awaiting follow-up.
+- Write prose in short paragraphs. No headings, no bullet lists, no preamble, no sign-off.
+- Keep it under 300 words.
+- If the notes are too thin to say anything useful, say exactly that in one sentence.`
+
+/** The maximum prose we will send: a long history still has to fit a context window. */
+export const COLLECTIVE_SUMMARY_MAX_CHARS = 24_000
+
+export async function generateCollectiveSummary(
+  llm: LlmProvider,
+  visitDigest: string,
+  opts: CallOptions = {}
+): Promise<{ text: string; model: string | null }> {
+  const res = await llm.complete(
+    {
+      system: COLLECTIVE_SUMMARY_PROMPT,
+      user: visitDigest.slice(0, COLLECTIVE_SUMMARY_MAX_CHARS),
+      temperature: 0,
+    },
+    opts
+  )
+  const text = res.text.trim()
+  if (!text) throw new AiError('ai_bad_output')
+  return { text, model: res.model ?? null }
+}

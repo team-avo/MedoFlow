@@ -32,6 +32,7 @@ import { PageContainer } from '@/components/layout'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { VisitMarkers } from '@/components/appointments/FollowUpBadge'
 import { ClinicianPopover } from '@/components/appointments/ClinicianPopover'
+import { PatientSummaryModal } from '@/components/patient/PatientSummaryModal'
 import {
   CancelAppointmentDialog,
   type CancellableAppointment,
@@ -73,6 +74,12 @@ export default function AppointmentsPage() {
   const queryClient = useQueryClient()
   const [seriesDialogOpen, setSeriesDialogOpen] = useState(false)
   const [cancelSeriesId, setCancelSeriesId] = useState<string | null>(null)
+  // F12: which patient's summary modal is open, with the name to show in its
+  // header while the summary loads.
+  const [summaryTarget, setSummaryTarget] = useState<{
+    patientId: string
+    patientName: string
+  } | null>(null)
   const [cancelTarget, setCancelTarget] = useState<
     (PatientAppointment | ProviderAppointment) | null
   >(null)
@@ -239,11 +246,32 @@ export default function AppointmentsPage() {
                           : (apt as ProviderAppointment).patient?.name)?.[0] ?? '?'}
                       </div>
                       <div className="min-w-0">
-                        <p className="truncate font-bold text-slate-900">
-                          {isPatient
-                            ? `Dr. ${(apt as PatientAppointment).provider?.lastName ?? ''}`.trim()
-                            : ((apt as ProviderAppointment).patient?.name ?? 'Unknown patient')}
-                        </p>
+                        {/*
+                          F17 + F12: the patient's name opens the summary
+                          modal. It is a real <button>, which AppTable's
+                          interactive-child guard excludes from the row click,
+                          so clicking the name does not also navigate to the
+                          visit.
+                        */}
+                        {isPatient ? (
+                          <p className="truncate font-bold text-slate-900">
+                            {`Dr. ${(apt as PatientAppointment).provider?.lastName ?? ''}`.trim()}
+                          </p>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSummaryTarget({
+                                patientId: (apt as ProviderAppointment).patientId,
+                                patientName:
+                                  (apt as ProviderAppointment).patient?.name ?? 'Unknown patient',
+                              })
+                            }
+                            className="max-w-full truncate rounded font-bold text-slate-900 underline decoration-dotted underline-offset-4 hover:text-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                          >
+                            {(apt as ProviderAppointment).patient?.name ?? 'Unknown patient'}
+                          </button>
+                        )}
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           <VisitMarkers appointment={apt} />
                           {apt.recurringSeriesId && (
@@ -404,6 +432,17 @@ export default function AppointmentsPage() {
           onChanged={refreshAppointments}
         />
       )}
+      {summaryTarget && (
+        <PatientSummaryModal
+          patientId={summaryTarget.patientId}
+          patientName={summaryTarget.patientName}
+          open={!!summaryTarget}
+          onOpenChange={(open) => {
+            if (!open) setSummaryTarget(null)
+          }}
+        />
+      )}
+
       {cancelTarget && (
         <CancelAppointmentDialog
           appointment={cancelTarget as CancellableAppointment}

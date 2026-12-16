@@ -397,3 +397,53 @@ export const getMySummaries = async (): Promise<PublishedSummary[]> => {
   )
   return data.data.summaries
 }
+
+/**
+ * F12: the patient summary modal.
+ *
+ * `summary` is null when nothing has been generated yet; a `status` of
+ * FAILED with `errorMessage: 'ai_not_configured'` is the hosted app's current
+ * state (P0a) and is a thing the modal has to show honestly rather than treat
+ * as an error.
+ */
+export interface PatientCollectiveSummary {
+  summary: string | null
+  status: 'PENDING' | 'READY' | 'FAILED'
+  /** Exactly the approved visits the text was built from. */
+  coveredVisitIds: string[]
+  coveredFrom: string | null
+  coveredTo: string | null
+  visitCount: number
+  generatedAt: string | null
+  aiProvider: string | null
+  aiModel: string | null
+  errorMessage: string | null
+}
+
+export interface PatientSummaryAppointment {
+  id: string
+  startTime: string
+  endTime: string
+  status: AppointmentStatus
+  visitType: VisitType
+  followUpForId: string | null
+  service: { id: string; name: string } | null
+  provider: { id: string; firstName: string; lastName: string } | null
+  /** Whether a provider has approved a note for this visit. */
+  hasApprovedNote: boolean
+}
+
+export interface PatientSummaryView {
+  patient: { id: string; name: string }
+  summary: PatientCollectiveSummary | null
+  appointments: PatientSummaryAppointment[]
+}
+
+export const getPatientCollectiveSummary = async (
+  patientId: string
+): Promise<PatientSummaryView> => {
+  const { data } = await api.get<{ success: boolean; data: PatientSummaryView }>(
+    `/patients/${patientId}/collective-summary`
+  )
+  return data.data
+}

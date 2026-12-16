@@ -34,4 +34,19 @@ router.get(
   patientController.getPatientEntitlements
 )
 
+/**
+ * F12: the patient summary modal.
+ *
+ * PROVIDER and SUPER_ADMIN are let as far as the handler, which then checks
+ * that the caller actually has a provider row in this clinic: an owner is a
+ * SUPER_ADMIN who also has one (that is how onboarding sets them up), and the
+ * decision was clinicians and the owner. Front desk is refused, in the route
+ * and again in the service.
+ */
+router.get(
+  '/:patientId/collective-summary',
+  authorize(Role.PROVIDER, Role.SUPER_ADMIN),
+  patientController.getCollectiveSummary
+)
+
 export default router
