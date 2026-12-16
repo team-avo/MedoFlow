@@ -24,7 +24,7 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { AppCombobox, SlotPicker } from '@/components/ui-system'
+import { AppCombobox, AppFormField, SlotPicker } from '@/components/ui-system'
 import { dateKeyInZone, formatSlotTime, isTodayKey } from '@/lib/timezone'
 import { getClinicPatients, contactLabel, type ClinicPatient } from '@/lib/patientApi'
 import {
@@ -43,6 +43,14 @@ import { useAppToast } from '@/hooks/useAppToast'
 import { getOnboardingForAppointment } from '@/lib/formsApi'
 import { OnboardingFillDialog, SendOnboardingButton } from '@/components/forms/OnboardingActions'
 import type { TimeSlot } from '@/lib/types/booking'
+
+/**
+ * F21: the message both contact fields show. The server's rule is a single
+ * `.refine` on clinicPatientCreateSchema whose message is attached to
+ * `email`, so a staff member filling in a phone and no email would have been
+ * told the email was wrong. Said once, on both.
+ */
+const CONTACT_REQUIRED = 'Enter an email or a phone number.'
 
 interface NewAppointmentDialogProps {
   open: boolean
@@ -67,6 +75,11 @@ export function NewAppointmentDialog({
   const [newName, setNewName] = useState('')
   const [newEmail, setNewEmail] = useState('')
   const [newPhone, setNewPhone] = useState('')
+  // F21: an error on a field nobody has touched yet is noise. These say "has
+  // been left", which is react-hook-form's onTouched in a form that does not
+  // use react-hook-form.
+  const [nameTouched, setNameTouched] = useState(false)
+  const [contactTouched, setContactTouched] = useState(false)
   const [sendInvite, setSendInvite] = useState(true)
   const [serviceId, setServiceId] = useState('')
   const [providerId, setProviderId] = useState(defaultProviderId ?? '')
@@ -146,8 +159,9 @@ export function NewAppointmentDialog({
     [patients]
   )
 
-  const newPatientValid =
-    newName.trim().length >= 2 && (newEmail.trim().length > 0 || newPhone.trim().length > 0)
+  const nameValid = newName.trim().length >= 2
+  const contactValid = newEmail.trim().length > 0 || newPhone.trim().length > 0
+  const newPatientValid = nameValid && contactValid
   // The invite goes by email only, and the backend quietly skips it when there
   // is none -- so a ticked box with no email promised something that never
   // happened. The control now says what it will actually do.
@@ -407,27 +421,66 @@ export function NewAppointmentDialog({
                   emptyMessage="No patients match that search."
                 />
               ) : (
-                <div className="grid gap-2 sm:grid-cols-3">
-                  <Input
-                    aria-label="Patient name"
-                    placeholder="Full name"
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                  />
-                  <Input
-                    aria-label="Patient email"
-                    type="email"
-                    placeholder="Email"
-                    value={newEmail}
-                    onChange={(e) => setNewEmail(e.target.value)}
-                  />
-                  <Input
-                    aria-label="Patient phone"
-                    type="tel"
-                    placeholder="Phone"
-                    value={newPhone}
-                    onChange={(e) => setNewPhone(e.target.value)}
-                  />
+                /* F21: these three had aria-labels and placeholders, no
+                   visible labels, no required marking and nowhere to put an
+                   error, and the whole thing was gated by a dashed hint box
+                   instead. They are proper fields now, and they mirror the
+                   rule the server actually enforces: clinicPatientCreateSchema
+                   requires a name, and an email OR a phone. Marking phone
+                   required would be a lie; marking neither leaves a staff
+                   member guessing which of the two is missing, so the
+                   either/or is stated on both. */
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <AppFormField
+                    label="Full name"
+                    htmlFor="new-patient-name"
+                    required
+                    error={
+                      nameTouched && !nameValid ? 'Enter the patient\u2019s full name.' : undefined
+                    }
+                  >
+                    <Input
+                      id="new-patient-name"
+                      placeholder="Jane Doe"
+                      value={newName}
+                      onBlur={() => setNameTouched(true)}
+                      onChange={(e) => setNewName(e.target.value)}
+                    />
+                  </AppFormField>
+                  <AppFormField
+                    label="Email"
+                    htmlFor="new-patient-email"
+                    required
+                    descriptionBelow
+                    description="Email or phone: at least one."
+                    error={contactTouched && !contactValid ? CONTACT_REQUIRED : undefined}
+                  >
+                    <Input
+                      id="new-patient-email"
+                      type="email"
+                      placeholder="jane@example.com"
+                      value={newEmail}
+                      onBlur={() => setContactTouched(true)}
+                      onChange={(e) => setNewEmail(e.target.value)}
+                    />
+                  </AppFormField>
+                  <AppFormField
+                    label="Phone"
+                    htmlFor="new-patient-phone"
+                    required
+                    descriptionBelow
+                    description="Email or phone: at least one."
+                    error={contactTouched && !contactValid ? CONTACT_REQUIRED : undefined}
+                  >
+                    <Input
+                      id="new-patient-phone"
+                      type="tel"
+                      placeholder="(555) 010-0100"
+                      value={newPhone}
+                      onBlur={() => setContactTouched(true)}
+                      onChange={(e) => setNewPhone(e.target.value)}
+                    />
+                  </AppFormField>
                   <label className="flex items-center gap-2 text-xs text-slate-600 sm:col-span-3">
                     <input
                       type="checkbox"
@@ -450,7 +503,10 @@ export function NewAppointmentDialog({
               <p className="rounded-md border border-dashed border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
                 {patientMode === 'existing'
                   ? 'Choose a patient, then pick a service, clinician and time.'
-                  : 'Enter a name and an email or phone, then pick a service, clinician and time.'}
+                  : // F21: the fields now mark what they need and say what is
+                    // wrong, so this line is back to what it is for -- saying
+                    // what comes next.
+                    'Then pick a service, clinician and time.'}
               </p>
             )}
             {/* Always mounted and disabled until a patient is chosen, rather
