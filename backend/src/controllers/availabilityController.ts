@@ -110,3 +110,59 @@ export const createUnavailability = asyncHandler(
     successResponse(res, 201, 'Unavailability created', { unavailability })
   }
 )
+
+/**
+ * F16. The three handlers below complete the set: hours could be created and
+ * narrowed but never removed, and time off could be created but never read
+ * back or undone, so the only screen that wrote it could not show it.
+ */
+
+export const listAvailability = asyncHandler(
+  async (req: Request, res: Response, _next: NextFunction): Promise<void> => {
+    const providerId = req.params.id as string
+    const clinicId = req.user!.clinicId!
+    const availability = await availabilityService.listAvailability(providerId, clinicId)
+    successResponse(res, 200, 'Availability', { availability })
+  }
+)
+
+export const deleteAvailability = asyncHandler(
+  async (req: Request, res: Response, _next: NextFunction): Promise<void> => {
+    const id = req.params.availabilityId as string
+    const clinicId = req.user!.clinicId!
+    const body = (req.body ?? {}) as { force?: boolean }
+    const result = await availabilityService.deleteAvailability(id, clinicId, req.user!.id, {
+      force: Boolean(body.force),
+    })
+    // Same two-step as updateAvailability: the first call reports what the
+    // removal would strand, and the client re-sends with force once the user
+    // has seen it.
+    if ('requiresConfirmation' in result && result.requiresConfirmation) {
+      successResponse(res, 200, 'Confirmation required', {
+        requiresConfirmation: true,
+        affectedCount: result.affectedCount,
+        affectedAppointmentIds: result.affectedAppointmentIds,
+      })
+      return
+    }
+    successResponse(res, 200, 'Availability removed', result)
+  }
+)
+
+export const listUnavailability = asyncHandler(
+  async (req: Request, res: Response, _next: NextFunction): Promise<void> => {
+    const providerId = req.params.id as string
+    const clinicId = req.user!.clinicId!
+    const unavailability = await availabilityService.listUnavailability(providerId, clinicId)
+    successResponse(res, 200, 'Time off', { unavailability })
+  }
+)
+
+export const deleteUnavailability = asyncHandler(
+  async (req: Request, res: Response, _next: NextFunction): Promise<void> => {
+    const id = req.params.unavailabilityId as string
+    const clinicId = req.user!.clinicId!
+    const result = await availabilityService.deleteUnavailability(id, clinicId, req.user!.id)
+    successResponse(res, 200, 'Time off removed', result)
+  }
+)
