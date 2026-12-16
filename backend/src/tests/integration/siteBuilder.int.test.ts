@@ -203,7 +203,7 @@ describe('B8.1 pages: tenant-scoped, audited, role-gated', () => {
     const codes = []
     for (const body of bad)
       codes.push((await api(server.url, '/site/pages', { token: t.aAdmin, body })).status)
-    expect(codes).toEqual([422, 409, 422, 422, 422])
+    expect(codes).toEqual([422, 422, 409, 422, 422, 422])
   })
 
   it('the home page cannot be deleted; a standard page can (audited)', async () => {
