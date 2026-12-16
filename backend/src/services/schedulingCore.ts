@@ -1,4 +1,4 @@
-import { DateTime, Interval } from 'luxon'
+import { DateTime } from 'luxon'
 import {
   AppointmentStatus,
   ApprovalStatus,
@@ -153,24 +153,83 @@ export function buildCandidateSlots(params: {
   return slots
 }
 
+/**
+ * How wide a hole between two shifts is treated as no hole at all.
+ *
+ * One minute, and it exists for exactly one reason: a shift that runs to the
+ * end of the day is stored as `23:59`, because `24:00` is not a time of day.
+ * A clinic open around the clock therefore has rows that stop sixty seconds
+ * short of the next day's `00:00` row, and a visit beginning at 23:46 fell
+ * into that gap even though the clinic never closes. A minute cannot hide a
+ * real break in a clinician's day, so bridging it costs nothing; the lunch
+ * hour in the split-shift test below is still a gap, and still refused.
+ */
+const SHIFT_BRIDGE_MINUTES = 1
+
+interface ShiftWindow {
+  start: DateTime
+  end: DateTime
+}
+
+/** Shifts that overlap, or sit within SHIFT_BRIDGE_MINUTES, become one window. */
+function mergeShiftWindows(windows: ShiftWindow[]): ShiftWindow[] {
+  const sorted = [...windows].sort((a, b) => a.start.toMillis() - b.start.toMillis())
+  const merged: ShiftWindow[] = []
+
+  for (const window of sorted) {
+    const previous = merged[merged.length - 1]
+    if (previous && window.start.diff(previous.end, 'minutes').minutes <= SHIFT_BRIDGE_MINUTES) {
+      previous.end = window.end > previous.end ? window.end : previous.end
+      continue
+    }
+    merged.push({ ...window })
+  }
+
+  return merged
+}
+
+/**
+ * Is this appointment engulfed by the clinician's working hours?
+ *
+ * `nextDaySchedules` is what lets a visit run past midnight. Availability is
+ * stored as weekly rows, one weekday each, so nothing in the start day's rows
+ * can ever engulf an interval that ends the following morning: a 24/7 clinic
+ * refused a walk-in booked at 23:46 for a 30-minute visit, with
+ * `outside_provider_hours`, which is not a refusal anyone at that front desk
+ * could act on. The next day's shifts are merged in and the question is asked
+ * of the merged windows instead. Omit them and the behaviour is unchanged.
+ *
+ * Still engulfment, not overlap: a visit spanning a lunch break is refused,
+ * and that is deliberate.
+ */
 export function isSlotWithinSchedules(params: {
   date: string
   timezone: string
   start: Date
   end: Date
   schedules: Array<{ startTime: string; endTime: string }>
+  nextDaySchedules?: Array<{ startTime: string; endTime: string }>
 }) {
-  const slotInterval = Interval.fromDateTimes(
-    DateTime.fromJSDate(params.start, { zone: 'utc' }),
-    DateTime.fromJSDate(params.end, { zone: 'utc' })
-  )
+  const slotStart = DateTime.fromJSDate(params.start, { zone: 'utc' })
+  const slotEnd = DateTime.fromJSDate(params.end, { zone: 'utc' })
 
-  return params.schedules.some((schedule) => {
-    const scheduleStart = toUtcFromLocal(params.date, schedule.startTime, params.timezone)
-    const scheduleEnd = toUtcFromLocal(params.date, schedule.endTime, params.timezone)
-    const scheduleInterval = Interval.fromDateTimes(scheduleStart, scheduleEnd)
-    return scheduleInterval.engulfs(slotInterval)
+  const nextDate = DateTime.fromISO(params.date, { zone: params.timezone })
+    .plus({ days: 1 })
+    .toISODate()
+
+  const toWindow = (date: string) => (schedule: { startTime: string; endTime: string }) => ({
+    start: toUtcFromLocal(date, schedule.startTime, params.timezone),
+    end: toUtcFromLocal(date, schedule.endTime, params.timezone),
   })
+
+  const windows = [
+    ...params.schedules.map(toWindow(params.date)),
+    ...(nextDate ? (params.nextDaySchedules ?? []).map(toWindow(nextDate)) : []),
+  ]
+
+  return mergeShiftWindows(windows).some(
+    (window) => window.start <= slotStart && slotEnd <= window.end
+  )
 }
 
 export function deriveAppointmentLifecycle(params: {
