@@ -23,6 +23,8 @@ export interface DashboardService {
   name: string
   duration: number
   defaultPrice: string
+  /** F19: null means a follow-up costs the same as a first visit. */
+  followUpPrice: string | null
   discipline: { id: string; name: string }
   recommendedProducts?: { id: string; name: string }[]
   /** CTO-31 */
@@ -47,6 +49,8 @@ export interface CreateServicePayload {
   name: string
   duration: number
   defaultPrice: number | string
+  /** F19: null clears it, so follow-ups cost the same as a first visit. */
+  followUpPrice?: number | string | null
   taxApplicable?: boolean
   recommendedProductIds?: string[]
   defaultMode?: 'IN_PERSON' | 'VIRTUAL'
@@ -56,6 +60,8 @@ export interface UpdateServicePayload {
   name?: string
   duration?: number
   defaultPrice?: number | string
+  /** F19: absent leaves it alone, null clears it. */
+  followUpPrice?: number | string | null
   disciplineId?: string
   taxApplicable?: boolean
   recommendedProductIds?: string[]
