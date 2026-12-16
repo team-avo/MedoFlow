@@ -23,6 +23,10 @@ export interface UpdateClinicData {
   subscriptionPlan?: string
   /** F1: require the onboarding form before a consultation. */
   requireOnboardingForm?: boolean
+  /** F11: ask the patient to pay before the visit. Never blocks the visit. */
+  collectPaymentBeforeVisit?: boolean
+  /** F11: hours before the visit to send the link. Null sends it at booking. */
+  paymentLinkLeadHours?: number | null
 }
 
 export interface UpsertLaunchLocationData {
@@ -247,14 +251,26 @@ export const updateClinic = async (
       ...(data.requireOnboardingForm !== undefined && {
         requireOnboardingForm: data.requireOnboardingForm,
       }),
+      ...(data.collectPaymentBeforeVisit !== undefined && {
+        collectPaymentBeforeVisit: data.collectPaymentBeforeVisit,
+      }),
+      // Null is meaningful: it means "send the link as soon as the follow-up
+      // is booked", so the guard is on undefined, not on falsiness.
+      ...(data.paymentLinkLeadHours !== undefined && {
+        paymentLinkLeadHours: data.paymentLinkLeadHours,
+      }),
     },
   })
 
+  // A field left out of this list is written but never audited, silently. Add
+  // every new setting here as well as to the update above.
   const auditFields: Array<keyof UpdateClinicData> = [
     'name',
     'email',
     'subscriptionPlan',
     'requireOnboardingForm',
+    'collectPaymentBeforeVisit',
+    'paymentLinkLeadHours',
   ]
   for (const field of auditFields) {
     if (data[field] !== undefined && clinic[field] !== updated[field]) {
@@ -264,8 +280,8 @@ export const updateClinic = async (
         entityId: clinicId,
         action: 'UPDATE',
         fieldChanged: field,
-        oldValue: clinic[field] as string | boolean | null,
-        newValue: updated[field] as string | boolean | null,
+        oldValue: clinic[field],
+        newValue: updated[field],
         performedById,
       })
     }

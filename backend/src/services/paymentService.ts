@@ -36,7 +36,7 @@ const paymentBlockError = (code: PaymentBlock): ApiError => {
  * once the invoice is fully settled, so a part paid visit still reads as
  * unpaid, and charging priceAtBooking again would take the money twice.
  */
-const invoicePartiallyPaid = async (appointmentId: string, clinicId: string) => {
+export const isInvoicePartiallyPaid = async (appointmentId: string, clinicId: string) => {
   const invoice = await prisma.invoice.findFirst({
     where: { appointmentId, clinicId },
     select: {
@@ -104,7 +104,7 @@ export const ensurePaymentIntent = async (
       paymentStatus: appointment.paymentStatus,
       amountToCharge: getAmountToCharge(appointment),
       holdExpiresAt: appointment.bookingHoldExpiresAt,
-      invoicePartiallyPaid: await invoicePartiallyPaid(appointmentId, appointment.clinicId),
+      invoicePartiallyPaid: await isInvoicePartiallyPaid(appointmentId, appointment.clinicId),
     },
     new Date()
   )
@@ -254,7 +254,7 @@ export const confirmPayment = async (
       // confirmPayment has always read the booking hold from slotHeldUntil,
       // which is set alongside bookingHoldExpiresAt on a held booking.
       holdExpiresAt: appointment.slotHeldUntil,
-      invoicePartiallyPaid: await invoicePartiallyPaid(appointmentId, appointment.clinicId),
+      invoicePartiallyPaid: await isInvoicePartiallyPaid(appointmentId, appointment.clinicId),
     },
     now
   )

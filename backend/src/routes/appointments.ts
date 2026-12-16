@@ -5,6 +5,7 @@ import * as publicController from '../controllers/publicController'
 import { protect, authorize, authorizeRolesOrPermission } from '../middleware/auth'
 import { requireClinic } from '../middleware/requireClinic'
 import { validateRequest } from '../middleware/validateRequest'
+import { paymentReminderRateLimit } from '../middleware/rateLimit'
 import { Role } from '@prisma/client'
 import {
   appointmentCreateSchema,
@@ -144,6 +145,17 @@ router.post(
   setClinicFromUser,
   validateRequest(appointmentRescheduleSchema),
   appointmentController.reschedule
+)
+
+// F11: Remind patient, on a visit that has not been paid for. Patients are
+// not on this list: a patient reminding themselves is the pay link they
+// already have. Rate limited on the staff member and the appointment together.
+router.post(
+  '/:id/remind',
+  authorize(Role.PROVIDER, Role.FRONT_DESK, Role.SUPER_ADMIN),
+  requireClinic,
+  paymentReminderRateLimit,
+  appointmentController.remindToPay
 )
 
 export default router

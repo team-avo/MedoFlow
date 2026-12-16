@@ -19,6 +19,15 @@ export interface FollowUpBookedPayload {
   timezone: string
   /** Where the patient can cancel or rebook. */
   link: string
+  /**
+   * F11: where the patient can pay, when the clinic asks for payment before
+   * the visit. Optional, and when it is absent the body is byte for byte what
+   * it was before F11.
+   *
+   * One message, not two: a patient told about a new appointment and then sent
+   * a second text about paying for it reads the second as a dunning notice.
+   */
+  payLink?: string
 }
 
 const whenLabel = (startTime: Date, timezone: string): string => {
@@ -30,11 +39,54 @@ const whenLabel = (startTime: Date, timezone: string): string => {
 /** "Your next appointment at <clinic> is <when>. Change or cancel: <link>" */
 export const followUpBooked = (payload: FollowUpBookedPayload): OutboundMessage => {
   const when = whenLabel(payload.startTime, payload.timezone)
+  const pay = payload.payLink ? ` You can pay for it in advance here: ${payload.payLink}` : ''
   return {
     subject: `Your next appointment at ${payload.clinicName}`,
-    body: `Your next appointment at ${payload.clinicName} is ${when}. To change or cancel it: ${payload.link}`,
+    body: `Your next appointment at ${payload.clinicName} is ${when}. To change or cancel it: ${payload.link}${pay}`,
   }
 }
+
+export interface PaymentDuePayload {
+  clinicName: string
+  startTime: Date
+  timezone: string
+  /** Where the patient can pay. */
+  payLink: string
+}
+
+/**
+ * F11: payment for a visit that is already booked, sent by the hours-before
+ * sweep or by a doctor pressing Remind patient. There is no booking news to
+ * carry here, so this is its own template rather than a second parameter.
+ *
+ * Deliberately no amount, in the body or the subject. A price is not PHI by
+ * itself, but a clinic that publishes its price list turns a figure on a lock
+ * screen into a usable guess at which service was booked, which is exactly
+ * what the no-service-name rule exists to prevent. The amount is shown on the
+ * payment page, behind sign-in. A currency assertion over every template keeps
+ * this honest.
+ *
+ * It also says the visit stands either way, because a patient who cannot pay
+ * today must not read this as a cancellation notice.
+ */
+export const paymentDue = (payload: PaymentDuePayload): OutboundMessage => {
+  const when = whenLabel(payload.startTime, payload.timezone)
+  return {
+    subject: `Payment for your appointment at ${payload.clinicName}`,
+    body: `${payload.clinicName} can take payment for your appointment on ${when} here: ${payload.payLink} Your appointment is booked either way.`,
+  }
+}
+
+/**
+ * F11: the title of the in-portal notification that goes with a pay link.
+ *
+ * Composed here with the message bodies, so the same privacy rule and the same
+ * test cover the stored string. It is read inside the portal, behind sign-in,
+ * and still carries no amount: the row is also what the bell and the list
+ * render, and those are read over shoulders.
+ */
+export const paymentLinkNotificationTitle = (clinicName: string): string =>
+  `${clinicName} can take payment for your upcoming appointment`
 
 export interface PreVisitFormPayload {
   clinicName: string

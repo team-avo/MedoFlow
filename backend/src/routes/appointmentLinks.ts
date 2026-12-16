@@ -7,7 +7,7 @@
  */
 import { Router } from 'express'
 import { z } from 'zod'
-import { Role } from '@prisma/client'
+import { AppointmentLinkKind, Role } from '@prisma/client'
 import { protect, authorize } from '../middleware/auth'
 import { validateRequest } from '../middleware/validateRequest'
 import { asyncHandler } from '../utils/asyncHandler'
@@ -20,10 +20,17 @@ router.post(
   '/open',
   protect,
   authorize(Role.PATIENT),
-  validateRequest({ body: z.object({ token: z.string().trim().min(1).max(128) }) }),
+  validateRequest({
+    body: z.object({
+      token: z.string().trim().min(1).max(128),
+      // F11: which link this is. The page says what it was sent for, and a
+      // token minted for the other purpose is refused as not valid.
+      kind: z.nativeEnum(AppointmentLinkKind).optional(),
+    }),
+  }),
   asyncHandler(async (req, res) => {
-    const { token } = req.body as { token: string }
-    const result = await openAppointmentLink(token, req.user!.id)
+    const { token, kind } = req.body as { token: string; kind?: AppointmentLinkKind }
+    const result = await openAppointmentLink(token, req.user!.id, kind)
     successResponse(res, 200, 'Appointment link', result)
   })
 )

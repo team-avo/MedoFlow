@@ -13,6 +13,7 @@
  *  - the first open is audited.
  */
 import crypto from 'crypto'
+import { AppointmentLinkKind } from '@prisma/client'
 import prisma from '../config/prisma'
 import { withTenantBypass } from '../config/tenantContext'
 import type { ApiError } from '../types/errors'
@@ -20,6 +21,19 @@ import * as auditService from './auditService'
 
 /** Long enough for a follow-up weeks out, short enough to expire. */
 export const APPOINTMENT_LINK_TTL_MS = 60 * 24 * 60 * 60 * 1000
+
+/**
+ * F11: a payment link stays usable until 12 hours after the visit starts, so a
+ * patient who did not pay beforehand can still pay on the day, or just after
+ * being seen, without the front desk reissuing anything.
+ *
+ * Plain milliseconds from the absolute start time, with no zone arithmetic, so
+ * a clock change in the clinic's timezone cannot move it.
+ */
+export const PAY_LINK_GRACE_MS = 12 * 60 * 60 * 1000
+
+export const payLinkExpiry = (startTime: Date): Date =>
+  new Date(startTime.getTime() + PAY_LINK_GRACE_MS)
 
 const frontendUrl = () =>
   (process.env.FRONTEND_URL || process.env.APP_URL || 'http://localhost:3000').replace(/\/$/, '')
@@ -33,13 +47,22 @@ function notFound(): ApiError {
   return err
 }
 
+/** Where each kind of link lands the patient. */
+const LINK_PATH: Record<AppointmentLinkKind, string> = {
+  MANAGE: '/appointments/manage',
+  PAY: '/appointments/pay',
+}
+
 export async function createAppointmentLink(params: {
   clinicId: string
   appointmentId: string
   patientId: string
+  /** F11: what the link lets them do. Defaults to cancelling or rebooking. */
+  kind?: AppointmentLinkKind
   /** Defaults to the TTL; a follow-up link should not outlive its visit. */
   expiresAt?: Date
 }): Promise<{ url: string; token: string; expiresAt: Date }> {
+  const kind = params.kind ?? AppointmentLinkKind.MANAGE
   const expiresAt = params.expiresAt ?? new Date(Date.now() + APPOINTMENT_LINK_TTL_MS)
   const token = crypto.randomBytes(32).toString('hex')
   await prisma.appointmentLinkToken.create({
@@ -47,12 +70,13 @@ export async function createAppointmentLink(params: {
       clinicId: params.clinicId,
       appointmentId: params.appointmentId,
       patientId: params.patientId,
+      kind,
       tokenHash: hashToken(token),
       expiresAt,
     },
   })
   return {
-    url: `${frontendUrl()}/appointments/manage?t=${token}`,
+    url: `${frontendUrl()}${LINK_PATH[kind]}?t=${token}`,
     token,
     expiresAt,
   }
@@ -62,7 +86,14 @@ export async function createAppointmentLink(params: {
  * The signed-in patient opens their link. Returns the appointment to manage;
  * 404 for an unknown, expired or someone else's token.
  */
-export async function openAppointmentLink(token: string, patientUserId: string) {
+export async function openAppointmentLink(
+  token: string,
+  patientUserId: string,
+  // F11: a token minted to cancel a visit must not open the payment page, and
+  // the other way round. Collapsed into the same generic 404 as every other
+  // refusal, so the link still tells an attacker nothing.
+  kind: AppointmentLinkKind = AppointmentLinkKind.MANAGE
+) {
   if (!/^[0-9a-f]{64}$/.test(token)) throw notFound()
   // Looked up by hash before any clinic context exists; the patient check
   // below is what keeps it theirs.
@@ -73,6 +104,7 @@ export async function openAppointmentLink(token: string, patientUserId: string) 
     })
   )
   if (!row || row.patientId !== patientUserId || row.expiresAt <= new Date()) throw notFound()
+  if (row.kind !== kind) throw notFound()
 
   if (!row.usedAt) {
     await withTenantBypass('appointment-link:open', async () => {

@@ -18,6 +18,7 @@ import * as availabilityService from './availabilityService'
 import * as slotHoldService from './slotHoldService'
 import * as appointmentService from './appointmentService'
 import * as followUpLinkService from './followUpLinkService'
+import * as paymentLinkService from './paymentLinkService'
 import { notify } from './messaging'
 import { followUpBooked } from './messaging/templates'
 import type { ScribeFollowUp } from './followUpParse'
@@ -266,6 +267,8 @@ async function tellPatient(params: {
   patientId: string
   startTime: Date
   timezone: string
+  /** F11: 0 when a package covers the visit, in which case there is nothing to pay. */
+  priceAtBooking: number
 }): Promise<boolean> {
   try {
     const [patient, clinic] = await Promise.all([
@@ -273,7 +276,14 @@ async function tellPatient(params: {
         where: { id: params.patientId },
         select: { email: true, phone: true },
       }),
-      prisma.clinic.findFirst({ where: { id: params.clinicId }, select: { name: true } }),
+      prisma.clinic.findFirst({
+        where: { id: params.clinicId },
+        select: {
+          name: true,
+          collectPaymentBeforeVisit: true,
+          paymentLinkLeadHours: true,
+        },
+      }),
     ])
     const link = await followUpLinkService.createAppointmentLink({
       clinicId: params.clinicId,
@@ -282,11 +292,41 @@ async function tellPatient(params: {
       // A link that outlives its appointment is just an open door.
       expiresAt: new Date(params.startTime.getTime() + 24 * 60 * 60 * 1000),
     })
+
+    // F11: a clinic that takes payment before the visit, and sends the link at
+    // booking rather than hours before, gets its pay link in this same
+    // message. Two messages minutes apart read as a dunning notice; one
+    // message carries the time and the way to pay for it.
+    let payLink: string | undefined
+    if (
+      clinic?.collectPaymentBeforeVisit &&
+      clinic.paymentLinkLeadHours === null &&
+      params.priceAtBooking > 0
+    ) {
+      const pay = await paymentLinkService.sendPaymentLink({
+        appointment: {
+          id: params.appointmentId,
+          clinicId: params.clinicId,
+          patientId: params.patientId,
+          startTime: params.startTime,
+          timezone: params.timezone,
+        },
+        clinicName: clinic.name,
+        patient: { email: patient?.email ?? null, phone: patient?.phone ?? null },
+        trigger: 'BOOKING',
+        performedById: null,
+        // The link travels in the message below, so nothing is sent twice.
+        deferDelivery: true,
+      })
+      payLink = pay.link
+    }
+
     const message = followUpBooked({
       clinicName: clinic?.name ?? 'your clinic',
       startTime: params.startTime,
       timezone: params.timezone || 'UTC',
       link: link.url,
+      ...(payLink ? { payLink } : {}),
     })
     // A placeholder address created for a walk-in is not a real inbox.
     const email = patient?.email?.endsWith('@patients.invalid') ? null : (patient?.email ?? null)
@@ -404,6 +444,7 @@ export async function bookProposal(
       patientId: proposal.patientId,
       startTime: appointment.startTime,
       timezone: appointment.timezone,
+      priceAtBooking: Number(appointment.priceAtBooking),
     })
 
     return { appointmentId: appointment.id, notified }

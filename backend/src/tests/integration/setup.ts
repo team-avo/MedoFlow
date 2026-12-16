@@ -36,6 +36,7 @@ process.env.SIGNUP_RATE_LIMIT_MAX = '1000'
 process.env.REFRESH_RATE_LIMIT_MAX = '1000'
 process.env.PUBLIC_LOOKUP_RATE_LIMIT_MAX = '1000'
 process.env.PUBLIC_API_RATE_LIMIT_MAX = '100000'
+process.env.PAYMENT_REMINDER_RATE_LIMIT_MAX = '1000'
 process.env.SITE_RENDER_RATE_LIMIT_MAX = '100000'
 process.env.SITE_LEAD_RATE_LIMIT_MAX = '1000'
 // C8: clinic subdomains under 'site.test' in the suites.

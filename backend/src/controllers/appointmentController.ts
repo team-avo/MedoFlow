@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from 'express'
 import prisma from '../config/prisma'
 import * as appointmentService from '../services/appointmentService'
+import * as paymentLinkService from '../services/paymentLinkService'
 import { successResponse } from '../utils/apiResponse'
 import { asyncHandler } from '../utils/asyncHandler'
 import type { ApiError } from '../types/errors'
@@ -545,5 +546,35 @@ export const reschedule = asyncHandler(
       oldAppointment: result.oldAppointment,
       newAppointment: result.newAppointment,
     })
+  }
+)
+
+/**
+ * F11: Remind patient. The doctor or the front desk sends the payment link
+ * for a visit that has not been paid for.
+ *
+ * Every refusal comes from the same predicate the payment itself uses, so the
+ * button cannot be offered where it would only fail. The response carries the
+ * channel it went by and, only when nothing could be sent, the link itself, so
+ * a clinic with no SMS or e-mail configured can still hand it over.
+ */
+export const remindToPay = asyncHandler(
+  async (req: Request, res: Response, _next: NextFunction): Promise<void> => {
+    const id = req.params.id as string
+    const clinicId = req.user!.clinicId!
+    const outcome = await paymentLinkService.remindPatientToPay({
+      appointmentId: id,
+      clinicId,
+      performedById: req.user!.id,
+    })
+    if (!outcome.ok) {
+      const err = new Error(paymentLinkService.remindBlockMessage(outcome.code)) as ApiError
+      // Another clinic's appointment reads exactly like one that does not
+      // exist, as everywhere else.
+      err.statusCode = outcome.code === 'not_found' ? 404 : 400
+      err.code = outcome.code
+      throw err
+    }
+    successResponse(res, 200, 'Payment link sent', outcome.result)
   }
 )
