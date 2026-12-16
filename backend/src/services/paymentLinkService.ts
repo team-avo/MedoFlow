@@ -109,6 +109,11 @@ export async function sendPaymentLink(params: {
         kind: PAYMENT_LINK_NOTIFICATION_KIND,
         appointmentId: appointment.id,
       },
+      // The unique key alone does not satisfy the tenant guard, which reads
+      // the where clause and not the data. Without this a doctor pressing
+      // Remind patient inside a request context gets a 500: the cron path only
+      // worked because it runs under withTenantBypass.
+      clinicId: appointment.clinicId,
     },
     create: {
       clinicId: appointment.clinicId,
