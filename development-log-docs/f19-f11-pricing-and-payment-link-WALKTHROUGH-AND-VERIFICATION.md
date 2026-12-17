@@ -95,7 +95,7 @@ Nine commits, oldest first, plus the docs commit and the merge of PR #39 (§6.5)
 | `cdc87f1` | feat(payments): a payment link the patient can act on, and a nudge from the doctor (F11) |
 | `bb08038` | test(payments): pin the payment link end to end, and fix the 500 it found (F11)          |
 | `8b97dc4` | test(e2e): the doctor's own prices, and the owner's payment settings (F19, F11)          |
-| `98e42f3` | docs(dev-log): walkthrough and verification for F19 and F11 |
+| `98e42f3` | docs(dev-log): walkthrough and verification for F19 and F11                              |
 
 68 files, 5517 insertions, 319 deletions, before the merge.
 
@@ -348,7 +348,7 @@ const isFollowUp = data.visitType === 'FOLLOW_UP' // was: context?.followUp === 
 
 and the `followUp` context option is gone. So is F19's own `getMyProviderId` / `resolveMyProviderId` pair: F16 landed `requireMyProviderId` with identical scoping and the identical 404, so that merge was the delete it was written to be rather than a rename.
 
-**One thing the switch changes about the threat model, and the test that now covers it.** `followUp` lived on the context precisely because `CreateAppointmentData` is filled from request bodies. `visitType` *is* in the request body, so the price now depends on the controller's guard, `...(staffBooking && visitType ? { visitType } : {})`. That guard was already there, written with the same reasoning, and their `visitTypeAndFollowUp.int.test.ts` asserts the label it produces. What nothing asserted was the money, so `followUpPricing.int.test.ts` gained **"refuses a patient who labels their own first visit a follow-up"**: a patient self-booking with `visitType: 'FOLLOW_UP'` is charged 100, not 60. The guard and the price can now only be broken together.
+**One thing the switch changes about the threat model, and the test that now covers it.** `followUp` lived on the context precisely because `CreateAppointmentData` is filled from request bodies. `visitType` _is_ in the request body, so the price now depends on the controller's guard, `...(staffBooking && visitType ? { visitType } : {})`. That guard was already there, written with the same reasoning, and their `visitTypeAndFollowUp.int.test.ts` asserts the label it produces. What nothing asserted was the money, so `followUpPricing.int.test.ts` gained **"refuses a patient who labels their own first visit a follow-up"**: a patient self-booking with `visitType: 'FOLLOW_UP'` is charged 100, not 60. The guard and the price can now only be broken together.
 
 ---
 
