@@ -28,6 +28,7 @@ let fx: ClinicFixture
 let ownerToken = ''
 let providerToken = ''
 let frontDeskToken = ''
+let patientToken = ''
 
 /** A second clinician on the same clinic, to prove /me touches only one row. */
 let otherProviderId = ''
@@ -151,6 +152,7 @@ beforeAll(async () => {
   ownerToken = (await login(server.url, fx.users.admin.email)).accessToken
   providerToken = (await login(server.url, fx.users.provider.email)).accessToken
   frontDeskToken = (await login(server.url, fx.users.frontDesk.email)).accessToken
+  patientToken = (await login(server.url, fx.users.patient.email)).accessToken
 
   const otherUser = await adminDb.user.create({
     data: {
@@ -236,6 +238,33 @@ describe('what a follow-up is charged', () => {
       },
     })
     expect(res.status, JSON.stringify(res.body)).toBe(201)
+    expect(String(res.body.data.appointment.priceAtBooking)).toBe('100')
+  })
+
+  it('refuses a patient who labels their own first visit a follow-up', async () => {
+    // Since F18 landed, the price hangs off data.visitType, which arrives in a
+    // request body. The controller drops visitType from a patient caller
+    // (`staffBooking && visitType`), and this asserts the money consequence of
+    // that guard rather than only the label: a patient must not be able to
+    // price their own first visit as a follow-up.
+    await setServicePrices({ defaultPrice: '100', followUpPrice: '60' })
+    await setProviderPrices({ priceOverride: null, followUpPriceOverride: null })
+
+    const start = new Date(Date.now() + 4 * 86_400_000)
+    start.setUTCHours(15, 0, 0, 0)
+    const res = await api(server.url, '/appointments', {
+      token: patientToken,
+      body: {
+        providerId: fx.providerId,
+        serviceId: fx.serviceId,
+        locationId: fx.locationId,
+        startTime: start.toISOString(),
+        endTime: new Date(start.getTime() + 30 * 60_000).toISOString(),
+        visitType: 'FOLLOW_UP',
+      },
+    })
+    expect(res.status, JSON.stringify(res.body)).toBe(201)
+    expect(res.body.data.appointment.visitType).toBe('CONSULTATION')
     expect(String(res.body.data.appointment.priceAtBooking)).toBe('100')
   })
 })

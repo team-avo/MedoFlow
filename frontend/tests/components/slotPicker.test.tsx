@@ -137,3 +137,60 @@ describe('SlotPicker', () => {
     }
   })
 })
+
+/**
+ * F20b: a dialog may read a day in a zone of its own.
+ *
+ * The New appointment dialog passes `timeZone` so a receptionist can read a
+ * patient's hours without moving every other screen. The pair of assertions
+ * below is the point: the label and the band have to move together, or a slot
+ * files under Afternoon while its button reads 9:00 PM.
+ */
+describe('SlotPicker in an explicit zone', () => {
+  it('reads both the label and the band in the zone it is given', () => {
+    vi.stubEnv('NEXT_PUBLIC_DISPLAY_TIMEZONE', 'UTC')
+    render(
+      <SlotPicker
+        slots={[slot(`${DAY}T14:00:00.000Z`)]}
+        date={DAY}
+        selectedStart={null}
+        onSelect={vi.fn()}
+        timeZone="America/Los_Angeles"
+      />
+    )
+    // 14:00 UTC is 6:00 AM in Los Angeles: morning there, afternoon in UTC.
+    expect(screen.getByRole('button', { name: '6:00 AM' })).toBeInTheDocument()
+    expect(screen.getByText('Morning')).toBeInTheDocument()
+    expect(screen.queryByText('Afternoon')).not.toBeInTheDocument()
+  })
+
+  it('marks a slot that lands on another date in that zone', () => {
+    vi.stubEnv('NEXT_PUBLIC_DISPLAY_TIMEZONE', 'UTC')
+    render(
+      <SlotPicker
+        slots={[slot(`${DAY}T23:30:00.000Z`)]}
+        date={DAY}
+        selectedStart={null}
+        onSelect={vi.fn()}
+        timeZone="Asia/Kolkata"
+      />
+    )
+    // 23:30 UTC on the 16th is 05:00 on the 17th in Kolkata. The clinic day
+    // asked for is still the 16th, so the button has to say which date it is.
+    expect(screen.getByRole('button', { name: /5:00 AM · Thu, Dec 17/ })).toBeInTheDocument()
+  })
+
+  it('still follows the display zone when no zone is given', () => {
+    vi.stubEnv('NEXT_PUBLIC_DISPLAY_TIMEZONE', 'UTC')
+    render(
+      <SlotPicker
+        slots={[slot(`${DAY}T14:00:00.000Z`)]}
+        date={DAY}
+        selectedStart={null}
+        onSelect={vi.fn()}
+      />
+    )
+    expect(screen.getByRole('button', { name: '2:00 PM' })).toBeInTheDocument()
+    expect(screen.getByText('Afternoon')).toBeInTheDocument()
+  })
+})

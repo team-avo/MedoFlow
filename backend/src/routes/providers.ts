@@ -10,10 +10,16 @@ import { asyncHandler } from '../utils/asyncHandler'
 import { successResponse } from '../utils/apiResponse'
 import { Role } from '@prisma/client'
 import {
+  availabilityCreateSchema,
+  availabilityDeleteSchema,
+  availabilityPreviewSchema,
+  availabilityUpdateSchema,
   providerCreateSchema,
   providerServiceCreateSchema,
   providerServiceUpdateSchema,
   providerUpdateSchema,
+  unavailabilityCreateSchema,
+  unavailabilityDeleteSchema,
 } from '../validation/module1Schemas'
 
 const router = Router()
@@ -61,18 +67,17 @@ router.put(
   })
 )
 
-/**
- * F19: put the signed-in clinician's own provider id into req.params.id, so
- * the /me price routes reuse the admin controllers and schemas with nothing in
- * the URL for a caller to tamper with.
- *
- * It must run BEFORE validateRequest. validateRequest reassigns req.params
- * from its own schema, so with the order reversed the params parse 400s on a
- * missing id on every save.
- */
-const resolveMyProviderId = asyncHandler(async (req, _res, next) => {
-  const provider = await providerProfileService.getMyProviderId(req.user!.id)
-  req.params = { ...req.params, id: provider.id } as typeof req.params
+// ── F16, F19: the signed-in clinician's own provider row ───────────────────
+// The admin routes further down take a provider id in the path; these take
+// none. The provider is resolved from the signed-in user, so a doctor cannot
+// reach a colleague's hours by changing an id -- there is no id to change.
+// `req.params.id` is filled in here because every handler below is shared
+// with the admin routes, which is also what keeps the two from drifting.
+//
+// It must run BEFORE validateRequest, which reassigns req.params from its own
+// schema: with the order reversed, every save 400s on a missing id.
+const resolveMyProvider = asyncHandler(async (req, _res, next) => {
+  req.params.id = await providerProfileService.requireMyProviderId(req.user!.id)
   next()
 })
 
@@ -87,14 +92,14 @@ const resolveMyProviderId = asyncHandler(async (req, _res, next) => {
 router.get(
   '/me/services',
   authorize(Role.PROVIDER, Role.SUPER_ADMIN),
-  resolveMyProviderId,
+  resolveMyProvider,
   providerController.listServices
 )
 
 router.put(
   '/me/services/:serviceId',
   authorize(Role.PROVIDER, Role.SUPER_ADMIN),
-  resolveMyProviderId,
+  resolveMyProvider,
   validateRequest(providerServiceUpdateSchema),
   providerController.updateService
 )
@@ -106,6 +111,45 @@ router.get(
     const templates = await providerProfileService.listAvailableTemplates(req.user!.id)
     successResponse(res, 200, 'Templates', { items: templates })
   })
+)
+
+// SUPER_ADMIN is here as well as PROVIDER because an owner who sees patients
+// is a SUPER_ADMIN with a provider row (ownerProviderService), and these are
+// their own hours. `requireMyProviderId` 404s for an owner who is not a
+// clinician, which is the correct answer: they have no hours to set.
+const selfAvailability = [authorize(Role.PROVIDER, Role.SUPER_ADMIN), resolveMyProvider] as const
+
+router.get('/me/availability', ...selfAvailability, availabilityController.listAvailability)
+router.post(
+  '/me/availability',
+  ...selfAvailability,
+  validateRequest(availabilityCreateSchema),
+  availabilityController.createAvailability
+)
+router.put(
+  '/me/availability/:availabilityId',
+  ...selfAvailability,
+  validateRequest(availabilityUpdateSchema),
+  availabilityController.updateAvailability
+)
+router.delete(
+  '/me/availability/:availabilityId',
+  ...selfAvailability,
+  validateRequest(availabilityDeleteSchema),
+  availabilityController.deleteAvailability
+)
+router.get('/me/unavailability', ...selfAvailability, availabilityController.listUnavailability)
+router.post(
+  '/me/unavailability',
+  ...selfAvailability,
+  validateRequest(unavailabilityCreateSchema),
+  availabilityController.createUnavailability
+)
+router.delete(
+  '/me/unavailability/:unavailabilityId',
+  ...selfAvailability,
+  validateRequest(unavailabilityDeleteSchema),
+  availabilityController.deleteUnavailability
 )
 
 router.post(
@@ -147,25 +191,48 @@ router.get(
   authorize(Role.SUPER_ADMIN, Role.FRONT_DESK, Role.PROVIDER),
   providerController.getById
 )
+// F16: these four carried no validateRequest at all, so a weekday of 11 or a
+// startTime of "25:99" reached the database; the controllers only checked
+// that the three keys were present.
+const staffAvailability = authorize(Role.SUPER_ADMIN, Role.FRONT_DESK)
+
+router.get('/:id/availability', staffAvailability, availabilityController.listAvailability)
 router.post(
   '/:id/availability/preview',
-  authorize(Role.SUPER_ADMIN, Role.FRONT_DESK),
+  staffAvailability,
+  validateRequest(availabilityPreviewSchema),
   availabilityController.previewAvailabilityUpdate
 )
 router.post(
   '/:id/availability',
-  authorize(Role.SUPER_ADMIN, Role.FRONT_DESK),
+  staffAvailability,
+  validateRequest(availabilityCreateSchema),
   availabilityController.createAvailability
 )
 router.put(
   '/:id/availability/:availabilityId',
-  authorize(Role.SUPER_ADMIN, Role.FRONT_DESK),
+  staffAvailability,
+  validateRequest(availabilityUpdateSchema),
   availabilityController.updateAvailability
 )
+router.delete(
+  '/:id/availability/:availabilityId',
+  staffAvailability,
+  validateRequest(availabilityDeleteSchema),
+  availabilityController.deleteAvailability
+)
+router.get('/:id/unavailability', staffAvailability, availabilityController.listUnavailability)
 router.post(
   '/:id/unavailability',
-  authorize(Role.SUPER_ADMIN, Role.FRONT_DESK),
+  staffAvailability,
+  validateRequest(unavailabilityCreateSchema),
   availabilityController.createUnavailability
+)
+router.delete(
+  '/:id/unavailability/:unavailabilityId',
+  staffAvailability,
+  validateRequest(unavailabilityDeleteSchema),
+  availabilityController.deleteUnavailability
 )
 router.put(
   '/:id',

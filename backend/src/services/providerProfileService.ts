@@ -14,6 +14,26 @@ export interface ProviderProfileUpdate {
   scribeIncludeCoding?: boolean
 }
 
+/**
+ * F16: the provider row belonging to the signed-in user, for the `/me/*`
+ * routes. `req.user` carries no providerId, so this lookup is the only way to
+ * answer "is this me" -- and doing it server-side is the point: a doctor
+ * editing their own hours never names a provider id, so there is no id for
+ * them to swap for a colleague's.
+ */
+export async function requireMyProviderId(userId: string): Promise<string> {
+  const provider = await prisma.provider.findFirst({
+    where: { userId, ...clinicScope() },
+    select: { id: true },
+  })
+  if (!provider) {
+    const err = new Error('You do not have a provider record on this clinic') as ApiError
+    err.statusCode = 404
+    throw err
+  }
+  return provider.id
+}
+
 async function getProviderForUser(userId: string) {
   const provider = await prisma.provider.findFirst({
     where: { userId, ...clinicScope() },
@@ -48,24 +68,6 @@ async function getProviderForUser(userId: string) {
 
 export async function getMyProfile(userId: string) {
   return getProviderForUser(userId)
-}
-
-/**
- * F19: the signed-in clinician's own provider row, for the /me routes that
- * read and set their prices. Same scoping and same 404 as every other /me
- * route, so an owner who is not a clinician gets a clean "you do not have a
- * provider record" rather than somebody else's services.
- *
- * Written deliberately with the name and shape the scheduling branch uses for
- * its own self-resolution helper, so merging the two is a delete rather than a
- * rename.
- */
-export async function getMyProviderId(userId: string): Promise<{
-  id: string
-  clinicId: string
-}> {
-  const provider = await getProviderForUser(userId)
-  return { id: provider.id, clinicId: provider.clinicId }
 }
 
 export async function updateMyProfile(userId: string, input: ProviderProfileUpdate) {

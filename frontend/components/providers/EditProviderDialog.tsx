@@ -62,6 +62,11 @@ export function EditProviderDialog({ open, onOpenChange, provider }: EditProvide
     reset,
     formState: { errors, isSubmitting },
   } = useForm<EditProviderFormData>({
+    // F21: errors appear when a field is left, not only when the form is
+    // submitted. No form in the repo set `mode`, which is why a staff member
+    // filled in a whole dialog before being told what was wrong with the
+    // first field.
+    mode: 'onTouched',
     resolver: zodResolver(editProviderSchema),
     defaultValues: {
       firstName: provider.firstName,

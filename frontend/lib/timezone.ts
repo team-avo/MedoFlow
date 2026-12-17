@@ -25,11 +25,50 @@ export function systemTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 }
 
-/** The configured zone if valid, otherwise the system zone. */
+/**
+ * F20: the zone in force right now, set by DisplayTimeZoneProvider from the
+ * clinic's own zone and the viewer's choice.
+ *
+ * Module-level rather than a hook, because 33 files make about 55 calls into
+ * the formatters below and rewriting every one of them into a hook would be a
+ * far larger and riskier change than the feature asks for. They re-read this
+ * on the next render, which the provider forces.
+ *
+ * **Client only.** On the server this stays null for the life of the process:
+ * one module-level zone shared between concurrent requests would print one
+ * clinic's times in another clinic's zone. The server therefore keeps the
+ * env-or-system behaviour below, and the provider applies the real zone after
+ * mount, which also keeps the first client render identical to the server's
+ * and so cannot produce a hydration mismatch.
+ */
+let activeDisplayTimeZone: string | null = null
+
+export function setActiveDisplayTimeZone(tz: string | null): void {
+  if (typeof window === 'undefined') return
+  activeDisplayTimeZone = tz && isValidTimeZone(tz) ? tz : null
+}
+
+/** The active zone, else the configured one if valid, else the system zone. */
 export function getDisplayTimeZone(): string {
+  if (activeDisplayTimeZone) return activeDisplayTimeZone
   const configured = process.env.NEXT_PUBLIC_DISPLAY_TIMEZONE?.trim()
   if (configured && isValidTimeZone(configured)) return configured
   return systemTimeZone()
+}
+
+/** For tests and for the provider's own teardown. */
+export function resetActiveDisplayTimeZone(): void {
+  activeDisplayTimeZone = null
+}
+
+/** A short zone marker, e.g. "CST" or "IST", for labelling a column of times. */
+export function displayTimeZoneAbbreviation(at: Date = new Date(), tz?: string): string {
+  const timeZone = tz || getDisplayTimeZone()
+  return (
+    new Intl.DateTimeFormat(DISPLAY_LOCALE, { timeZone, timeZoneName: 'short' })
+      .formatToParts(at)
+      .find((p) => p.type === 'timeZoneName')?.value || timeZone
+  )
 }
 
 /**
@@ -37,8 +76,8 @@ export function getDisplayTimeZone(): string {
  * "Pacific Daylight Time" (IANA ids can be legacy aliases such as
  * "Asia/Calcutta", which read oddly in the UI).
  */
-export function displayTimeZoneLabel(at: Date = new Date()): string {
-  const timeZone = getDisplayTimeZone()
+export function displayTimeZoneLabel(at: Date = new Date(), tz?: string): string {
+  const timeZone = tz || getDisplayTimeZone()
   const name = new Intl.DateTimeFormat(DISPLAY_LOCALE, { timeZone, timeZoneName: 'long' })
     .formatToParts(at)
     .find((p) => p.type === 'timeZoneName')?.value
@@ -47,17 +86,28 @@ export function displayTimeZoneLabel(at: Date = new Date()): string {
 
 const toDate = (d: DateInput) => (d instanceof Date ? d : new Date(d))
 
-function fmt(d: DateInput, options: Intl.DateTimeFormatOptions): string {
+/**
+ * `tz` overrides the active display zone for this one call.
+ *
+ * It exists for a screen that must print times in a zone of its own without
+ * moving everyone else's: the New appointment dialog lets a receptionist read
+ * a day's open slots in a patient's zone, and it cannot do that through
+ * `setActiveDisplayTimeZone`, because the dashboard layout keys on the zone
+ * and would remount the page, closing the dialog over a half-filled booking.
+ * Left out, which is the case nearly everywhere, nothing changes.
+ */
+function fmt(d: DateInput, options: Intl.DateTimeFormatOptions, tz?: string): string {
   const date = toDate(d)
   if (Number.isNaN(date.getTime())) return ''
   return new Intl.DateTimeFormat(DISPLAY_LOCALE, {
     ...options,
-    timeZone: getDisplayTimeZone(),
+    timeZone: tz || getDisplayTimeZone(),
   }).format(date)
 }
 
 /** "9:30 AM" */
-export const formatTime = (d: DateInput) => fmt(d, { hour: 'numeric', minute: '2-digit' })
+export const formatTime = (d: DateInput, tz?: string) =>
+  fmt(d, { hour: 'numeric', minute: '2-digit' }, tz)
 
 /** "9:30 AM – 10:30 AM" */
 export const formatTimeRange = (start: DateInput, end: DateInput) =>
@@ -70,8 +120,8 @@ export const formatDate = (d: DateInput) => fmt(d, { dateStyle: 'medium' })
 export const formatDateTime = (d: DateInput) => fmt(d, { dateStyle: 'medium', timeStyle: 'short' })
 
 /** "Mon, Oct 26" */
-export const formatWeekdayDate = (d: DateInput) =>
-  fmt(d, { weekday: 'short', month: 'short', day: 'numeric' })
+export const formatWeekdayDate = (d: DateInput, tz?: string) =>
+  fmt(d, { weekday: 'short', month: 'short', day: 'numeric' }, tz)
 
 /** "Monday, October 26" */
 export const formatLongDate = (d: DateInput) =>
@@ -115,10 +165,10 @@ const WEEKDAY_INDEX: Record<string, number> = {
   Sat: 6,
 }
 
-/** Calendar fields of an instant in the display zone. */
-export function zonedParts(d: DateInput): ZonedParts {
+/** Calendar fields of an instant in the display zone, or in `tz` if given. */
+export function zonedParts(d: DateInput, tz?: string): ZonedParts {
   const parts = new Intl.DateTimeFormat(DISPLAY_LOCALE, {
-    timeZone: getDisplayTimeZone(),
+    timeZone: tz || getDisplayTimeZone(),
     year: 'numeric',
     month: 'numeric',
     day: 'numeric',
@@ -139,9 +189,9 @@ export function zonedParts(d: DateInput): ZonedParts {
   }
 }
 
-/** "yyyy-MM-dd" of an instant in the display zone. */
-export function dateKeyInZone(d: DateInput = new Date()): string {
-  const p = zonedParts(d)
+/** "yyyy-MM-dd" of an instant in the display zone, or in `tz` if given. */
+export function dateKeyInZone(d: DateInput = new Date(), tz?: string): string {
+  const p = zonedParts(d, tz)
   return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`
 }
 
@@ -223,8 +273,8 @@ export function isTodayKey(key: string, now: DateInput = new Date()): boolean {
  * date in the display zone, e.g. Los Angeles afternoons seen from India,
  * the date is added so the list is never ambiguous: "12:30 AM · Tue, Oct 27".
  */
-export function formatSlotTime(start: DateInput, pickedDate?: string | null): string {
-  const time = formatTime(start)
-  if (!pickedDate || dateKeyInZone(start) === pickedDate) return time
-  return `${time} · ${formatWeekdayDate(start)}`
+export function formatSlotTime(start: DateInput, pickedDate?: string | null, tz?: string): string {
+  const time = formatTime(start, tz)
+  if (!pickedDate || dateKeyInZone(start, tz) === pickedDate) return time
+  return `${time} · ${formatWeekdayDate(start, tz)}`
 }

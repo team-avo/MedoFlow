@@ -85,6 +85,15 @@ enum AppointmentMode {
   VIRTUAL
 }
 
+/// F18: what kind of visit this is. Three, deliberately: Khush asked for these
+/// and no "add your own", so reporting can count them and F10 can tell a
+/// follow-up apart from a first consultation without guessing at the service.
+enum VisitType {
+  CONSULTATION
+  PROCEDURE
+  FOLLOW_UP
+}
+
 enum SlotHoldStatus {
   ACTIVE
   EXPIRED
@@ -418,6 +427,11 @@ model Clinic {
   /// F1: the consultation room stays locked until the patient's onboarding
   /// form is complete. On by default; a clinic may relax it.
   requireOnboardingForm     Boolean  @default(true)
+  /// F20: the zone the clinic's own day is read in, and the default every
+  /// staff screen prints times in. Null means "fall back to the launch
+  /// location", which is where existing clinics started; Location.timezone
+  /// stays the authority for what hours a location actually keeps.
+  timezone                  String?
   /// F11: whether the clinic asks a patient to pay before the visit. Off by
   /// default, which is pay at the desk, exactly as every clinic behaves today.
   /// It never blocks the appointment: the visit stays confirmed either way.
@@ -428,62 +442,63 @@ model Clinic {
   createdAt                 DateTime @default(now())
   updatedAt                 DateTime @updatedAt
 
-  tenant                    Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  users                     User[]
-  disciplines               Discipline[]
-  providers                 Provider[]
-  locations                 Location[]
-  services                  Service[]
-  appointments              Appointment[]
-  visitRecords              VisitRecord[]
-  prescriptions             Prescription[]
-  auditLogs                 AuditLog[]
-  waitlistEntries           WaitlistEntry[]
-  slotHolds                 SlotHold[]
-  payments                  Payment[]
-  treatmentPlans            TreatmentPlan[]
-  patientFiles              PatientFile[]
-  formTemplates             FormTemplate[]
-  formResponses             FormResponse[]
-  formRequests              FormRequest[]
-  invoices                  Invoice[]
-  aiScribeSessions          AIScribeSession[]
-  appointmentSeries         AppointmentSeries[]
-  products                  Product[]
-  inventoryItems            InventoryItem[]
-  packages                  Package[]
-  memberships               Membership[]
-  patientMemberships        PatientClinicMembership[]
-  googleCalendarConnections GoogleCalendarConnection[]
-  googleCalendarEvents      GoogleCalendarEvent[]
-  consultationSessions      ConsultationSession[]
-  carts                     Cart[]
-  commissionRules           CommissionRule[]
-  commissionRecords         CommissionRecord[]
-  customRoles               CustomRole[]
-  scribeTemplates           ScribeTemplate[]
-  sitePages                 SitePage[]
-  site                      Site?
-  siteDomains               SiteDomain[]
-  siteAssets                SiteAsset[]
-  sitePageRevisions         SitePageRevision[]
-  siteRedirects             SiteRedirect[]
-  siteLeads                 SiteLead[]
-  voiceAgentConfig          VoiceAgentConfig?
-  voiceCalls                VoiceCall[]
-  breakGlassGrants          BreakGlassGrant[]
-  rxOrderProposals          RxOrderProposal[]
-  rxOrderLines              RxOrderLine[]
-  followUpProposals         FollowUpProposal[]
-  patientCommerceProfiles   PatientCommerceProfile[]
-  clinicProfile             ClinicProfile?
-  notifications             Notification[]
-  checkoutLinkTokens        CheckoutLinkToken[]
-  appointmentLinkTokens     AppointmentLinkToken[]
-  siteLaunch                SiteLaunch?
-  storeConnections          StoreConnection[]
-  catalogImports            CatalogImport[]
-  clinicAgreements          ClinicAgreement[]
+  tenant                     Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  users                      User[]
+  disciplines                Discipline[]
+  providers                  Provider[]
+  locations                  Location[]
+  services                   Service[]
+  appointments               Appointment[]
+  visitRecords               VisitRecord[]
+  prescriptions              Prescription[]
+  auditLogs                  AuditLog[]
+  waitlistEntries            WaitlistEntry[]
+  slotHolds                  SlotHold[]
+  payments                   Payment[]
+  treatmentPlans             TreatmentPlan[]
+  patientFiles               PatientFile[]
+  formTemplates              FormTemplate[]
+  formResponses              FormResponse[]
+  formRequests               FormRequest[]
+  invoices                   Invoice[]
+  aiScribeSessions           AIScribeSession[]
+  appointmentSeries          AppointmentSeries[]
+  products                   Product[]
+  inventoryItems             InventoryItem[]
+  packages                   Package[]
+  memberships                Membership[]
+  patientMemberships         PatientClinicMembership[]
+  googleCalendarConnections  GoogleCalendarConnection[]
+  googleCalendarEvents       GoogleCalendarEvent[]
+  consultationSessions       ConsultationSession[]
+  patientCollectiveSummaries PatientCollectiveSummary[]
+  carts                      Cart[]
+  commissionRules            CommissionRule[]
+  commissionRecords          CommissionRecord[]
+  customRoles                CustomRole[]
+  scribeTemplates            ScribeTemplate[]
+  sitePages                  SitePage[]
+  site                       Site?
+  siteDomains                SiteDomain[]
+  siteAssets                 SiteAsset[]
+  sitePageRevisions          SitePageRevision[]
+  siteRedirects              SiteRedirect[]
+  siteLeads                  SiteLead[]
+  voiceAgentConfig           VoiceAgentConfig?
+  voiceCalls                 VoiceCall[]
+  breakGlassGrants           BreakGlassGrant[]
+  rxOrderProposals           RxOrderProposal[]
+  rxOrderLines               RxOrderLine[]
+  followUpProposals          FollowUpProposal[]
+  patientCommerceProfiles    PatientCommerceProfile[]
+  clinicProfile              ClinicProfile?
+  notifications              Notification[]
+  checkoutLinkTokens         CheckoutLinkToken[]
+  appointmentLinkTokens      AppointmentLinkToken[]
+  siteLaunch                 SiteLaunch?
+  storeConnections           StoreConnection[]
+  catalogImports             CatalogImport[]
+  clinicAgreements           ClinicAgreement[]
 
   @@index([tenantId])
 }
@@ -776,6 +791,7 @@ model User {
   patientSubscriptions          PatientSubscription[]      @relation("PatientSubscriptions")
   rxOrderProposals              RxOrderProposal[]          @relation("RxProposalPatient")
   followUpProposals             FollowUpProposal[]         @relation("FollowUpProposalPatient")
+  collectiveSummaries           PatientCollectiveSummary[] @relation("PatientCollectiveSummaryPatient")
   commerceProfiles              PatientCommerceProfile[]   @relation("PatientCommerceProfiles")
 
   @@index([customRoleId])
@@ -1163,6 +1179,13 @@ model Appointment {
   status                   AppointmentStatus      @default(CONFIRMED)
   /// CTO-31: in person or a video visit; set from the service default, changeable at booking.
   mode                     AppointmentMode        @default(IN_PERSON)
+  /// F18: consultation, procedure or follow-up. Defaults to CONSULTATION so
+  /// every existing row has an honest value; bookProposal sets FOLLOW_UP.
+  visitType                VisitType              @default(CONSULTATION)
+  /// F10: the visit this follow-up was booked out of. Many follow-ups can
+  /// come from one visit over time, so this is not unique, unlike
+  /// rescheduledFromId.
+  followUpForId            String?
   priceAtBooking           Decimal                @db.Decimal(10, 2)
   paymentStatus            PaymentStatus          @default(NONE)
   paymentRequirementType   PaymentRequirementType @default(NONE)
@@ -1202,6 +1225,9 @@ model Appointment {
   rescheduledFrom Appointment? @relation("RescheduleFrom", fields: [rescheduledFromId], references: [id])
   rescheduledTo   Appointment? @relation("RescheduleFrom")
 
+  followUpFor Appointment?  @relation("FollowUpOf", fields: [followUpForId], references: [id], onDelete: SetNull)
+  followUps   Appointment[] @relation("FollowUpOf")
+
   visitRecords         VisitRecord[]
   prescriptions        Prescription[]
   payments             Payment[]
@@ -1223,6 +1249,8 @@ model Appointment {
   @@index([clinicId, startTime])
   @@index([patientId, startTime])
   @@index([recurringSeriesId])
+  @@index([followUpForId])
+  @@index([clinicId, visitType])
 }
 
 model Payment {
@@ -2242,6 +2270,49 @@ model FollowUpProposal {
   @@index([clinicId])
   @@index([clinicId, status])
   @@index([patientId])
+  @@index([bookedAppointmentId])
+}
+
+/// F12: one rolling AI summary of everything a clinic has approved about a
+/// patient, with a record of exactly which visits it was built from.
+///
+/// Regenerated, never edited: a summary that drops something from visit two
+/// by visit nine loses it silently, and the only honest mitigation is to
+/// rebuild from the visits and say which ones those were. `coveredVisitIds`
+/// is deliberately NOT encrypted: an encrypted column cannot be filtered on,
+/// and the whole point of the provenance is that it can be checked against
+/// the visits. The clinical text is what is sealed.
+model PatientCollectiveSummary {
+  id              String               @id @default(cuid())
+  clinicId        String
+  patientId       String
+  /// The AI text. PHI: sealed by field-level encryption.
+  summary         String?              @db.Text
+  /// Exactly the finalized visit records fed to the model, newest first.
+  coveredVisitIds String[]
+  coveredFrom     DateTime?
+  coveredTo       DateTime?
+  visitCount      Int                  @default(0)
+  aiProvider      String?
+  aiModel         String?
+  generatedAt     DateTime?
+  status          PatientSummaryStatus @default(PENDING)
+  /// A safe code, never provider error text.
+  errorMessage    String?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  clinic  Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient User   @relation("PatientCollectiveSummaryPatient", fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@unique([patientId, clinicId])
+  @@index([clinicId])
+}
+
+enum PatientSummaryStatus {
+  PENDING
+  READY
+  FAILED
 }
 
 /// One detected order. Every scribe order becomes exactly one line, so nothing

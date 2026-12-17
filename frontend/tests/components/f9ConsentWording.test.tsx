@@ -1,6 +1,10 @@
 /**
- * F9: a terms block the patient reads and never answers, and the consent
- * wording each response keeps for itself.
+ * F9: the consent wording each response keeps for itself.
+ *
+ * This file also covered the clinic-written terms block, which was withdrawn
+ * on 2026-12-17 in favour of one static page the onboarding form links to.
+ * What that page and that link do is covered by patientTerms.test.tsx; the
+ * consent question beside them is unchanged and is covered here.
  */
 import React from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -14,16 +18,8 @@ vi.mock('@/lib/formsApi', async (orig) => ({
 }))
 
 import { DynamicFormRenderer } from '@/components/forms/DynamicFormRenderer'
-import { FormFieldsEditor } from '@/components/forms/FormFieldsEditor'
 import { IntakeFormsSection } from '@/components/intake/IntakeFormsSection'
 import { RECORDING_CONSENT_FIELD } from '@/lib/schemas/clinicalRecords'
-
-const terms: FormFieldDefinition = {
-  id: 'clinicTerms',
-  type: 'terms',
-  label: 'Recording and your notes',
-  content: 'Your clinician may record the visit.\nThe recording stays in this clinic.',
-}
 
 const allergies: FormFieldDefinition = {
   id: 'allergies',
@@ -42,67 +38,6 @@ const tpl = (fields: FormFieldDefinition[]) =>
     isActive: true,
     createdAt: '2026-12-01T00:00:00.000Z',
   }) as unknown as FormTemplate
-
-describe('a terms block on a patient form', () => {
-  it('shows its heading and body, with no control and no required mark', () => {
-    render(
-      <DynamicFormRenderer
-        template={tpl([terms, allergies])}
-        patientId="p1"
-        onComplete={vi.fn()}
-        onSubmit={vi.fn()}
-      />
-    )
-    const block = screen.getByTestId('terms-block-clinicTerms')
-    expect(block).toHaveTextContent('Recording and your notes')
-    expect(block).toHaveTextContent('Your clinician may record the visit.')
-    expect(block).toHaveTextContent('The recording stays in this clinic.')
-    expect(block.querySelector('input,textarea,select')).toBeNull()
-    expect(block).not.toHaveTextContent('*')
-  })
-
-  it('submits no answer for itself, and does not excuse the question after it', async () => {
-    const onSubmit = vi.fn().mockResolvedValue(undefined)
-    render(
-      <DynamicFormRenderer
-        template={tpl([terms, allergies])}
-        patientId="p1"
-        onComplete={vi.fn()}
-        onSubmit={onSubmit}
-      />
-    )
-
-    // The required question still blocks the submit.
-    fireEvent.click(screen.getByRole('button', { name: /submit/i }))
-    await waitFor(() => expect(onSubmit).not.toHaveBeenCalled())
-
-    fireEvent.change(screen.getByLabelText(/Any allergies\?/), { target: { value: 'None' } })
-    fireEvent.click(screen.getByRole('button', { name: /submit/i }))
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
-    const [answers] = onSubmit.mock.calls[0]!
-    expect(answers).toEqual({ allergies: 'None' })
-    expect(Object.keys(answers as object)).not.toContain('clinicTerms')
-  })
-})
-
-describe('the terms type in the form builder', () => {
-  it('offers a body textarea and hides everything about answering', () => {
-    render(<FormFieldsEditor fields={[terms]} onChange={vi.fn()} />)
-    expect(screen.getByLabelText('Text the patient reads')).toBeInTheDocument()
-    expect(screen.getByText('Heading')).toBeInTheDocument()
-    expect(screen.queryByText('Placeholder')).toBeNull()
-    expect(screen.queryByText('Required')).toBeNull()
-    expect(screen.queryByText('Options (one per line)')).toBeNull()
-  })
-
-  it('leaves an ordinary question with its answer controls', () => {
-    render(<FormFieldsEditor fields={[allergies]} onChange={vi.fn()} />)
-    expect(screen.queryByLabelText('Text the patient reads')).toBeNull()
-    expect(screen.getByText('Required')).toBeInTheDocument()
-    expect(screen.getByText('Placeholder')).toBeInTheDocument()
-    expect(screen.getByText('Field label')).toBeInTheDocument()
-  })
-})
 
 describe('the consent wording stored with a response', () => {
   const response = (responses: Record<string, unknown>) =>

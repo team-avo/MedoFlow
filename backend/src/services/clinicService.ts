@@ -23,6 +23,8 @@ export interface UpdateClinicData {
   subscriptionPlan?: string
   /** F1: require the onboarding form before a consultation. */
   requireOnboardingForm?: boolean
+  /** F20: the zone staff screens read the clinic's day in. */
+  timezone?: string
   /** F11: ask the patient to pay before the visit. Never blocks the visit. */
   collectPaymentBeforeVisit?: boolean
   /** F11: hours before the visit to send the link. Null sends it at booking. */
@@ -190,6 +192,10 @@ export const setupClinicForSuperAdmin = async (
         email: data.email.trim().toLowerCase(),
         subscriptionPlan: data.subscriptionPlan || 'free',
         tenantId: tenant.id,
+        // F20: a new clinic reads its day in the zone it just gave for its
+        // launch location. Leaving this null would mean the first staff to
+        // sign in sees times in their laptop's zone.
+        timezone: data.location.timezone,
       },
     })
 
@@ -251,6 +257,7 @@ export const updateClinic = async (
       ...(data.requireOnboardingForm !== undefined && {
         requireOnboardingForm: data.requireOnboardingForm,
       }),
+      ...(data.timezone !== undefined && { timezone: data.timezone.trim() }),
       ...(data.collectPaymentBeforeVisit !== undefined && {
         collectPaymentBeforeVisit: data.collectPaymentBeforeVisit,
       }),
@@ -269,6 +276,7 @@ export const updateClinic = async (
     'email',
     'subscriptionPlan',
     'requireOnboardingForm',
+    'timezone',
     'collectPaymentBeforeVisit',
     'paymentLinkLeadHours',
   ]
@@ -288,6 +296,34 @@ export const updateClinic = async (
   }
 
   return updated
+}
+
+/**
+ * F20: keep the clinic's display zone in step with its launch location.
+ *
+ * The clinic's zone is what every staff screen prints times in. An owner sets
+ * one zone, in the practice details, and expects it to mean "this is our
+ * time"; asking them for the same zone twice, once for the location's hours
+ * and once for the screens, would be two knobs for one fact and a standing
+ * invitation to have them disagree.
+ *
+ * So this follows the launch location unless the clinic has deliberately been
+ * set to something else through PUT /clinics/current, which exists for a
+ * clinic whose staff genuinely read in another zone.
+ */
+export async function syncClinicTimeZoneToLaunchLocation(
+  clinicId: string,
+  previousLocationZone: string | null,
+  nextLocationZone: string
+): Promise<void> {
+  const clinic = await prisma.clinic.findUnique({
+    where: { id: clinicId },
+    select: { timezone: true },
+  })
+  if (!clinic) return
+  const following = clinic.timezone === null || clinic.timezone === previousLocationZone
+  if (!following || clinic.timezone === nextLocationZone) return
+  await prisma.clinic.update({ where: { id: clinicId }, data: { timezone: nextLocationZone } })
 }
 
 export const upsertLaunchLocation = async (
@@ -338,6 +374,8 @@ export const upsertLaunchLocation = async (
       performedById,
     })
 
+    await syncClinicTimeZoneToLaunchLocation(clinicId, null, created.timezone)
+
     return created
   }
 
@@ -349,6 +387,8 @@ export const upsertLaunchLocation = async (
       timezone: data.timezone,
     },
   })
+
+  await syncClinicTimeZoneToLaunchLocation(clinicId, existingLocation.timezone, updated.timezone)
 
   const auditFields: Array<keyof UpsertLaunchLocationData> = ['name', 'address', 'timezone']
   for (const field of auditFields) {

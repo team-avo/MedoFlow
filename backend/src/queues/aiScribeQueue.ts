@@ -17,6 +17,7 @@ import prisma from '../config/prisma'
 import * as storageService from '../services/storageService'
 import * as rxCartService from '../services/rxCartService'
 import * as followUpProposalService from '../services/followUpProposalService'
+import * as patientSummaryService from '../services/patientSummaryService'
 import * as auditService from '../services/auditService'
 import { buildPriorDigest } from '../services/longitudinalService'
 import { generateAnalysis, labelSpeakers, resolveBasePrompt } from '../services/scribeAnalysis'
@@ -72,6 +73,20 @@ export interface AiScribeJobData {
   clinicId?: string
   /** When true, skip transcription and regenerate the draft from the stored transcript. */
   regenerateSoapOnly?: boolean
+  /**
+   * F12: which job this is. Absent means the scribe pipeline, so every job
+   * already queued or retrying reads as one.
+   *
+   * The patient summary shares this queue rather than opening a second one
+   * deliberately: idle polling is the whole Redis bill on the free tier (see
+   * redisConnection.ts), and a second worker would double it to carry a job
+   * that runs a handful of times a day.
+   */
+  kind?: 'patient-summary'
+  /** F12: the patient whose summary to rebuild. */
+  patientId?: string
+  /** F12: who approved the note that triggered the rebuild, for the audit row. */
+  performedById?: string
 }
 
 /** The parts of a BullMQ job the processor uses (tests pass a plain object). */
@@ -251,6 +266,7 @@ export async function processAiScribeJob(job: ScribeJob, signal?: AbortSignal): 
  * retrying), so the provider never sees FAILED while BullMQ is still trying.
  */
 export async function runScribeJob(job: ScribeJob): Promise<void> {
+  if (job.data.kind === 'patient-summary') return runPatientSummaryJob(job)
   const { sessionId, clinicId } = job.data
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), JOB_TIMEOUT_MS)
@@ -295,6 +311,31 @@ export async function runScribeJob(job: ScribeJob): Promise<void> {
   } finally {
     clearTimeout(timer)
   }
+}
+
+/**
+ * F12: rebuild one patient's rolling summary.
+ *
+ * `regenerateSummary` records an AI failure on the row and returns rather
+ * than throwing, so this job completes even when no provider is configured
+ * (which is the state on the hosted app today). The modal then shows the
+ * appointment list and says the summary is not configured, which is the
+ * honest thing for it to show.
+ */
+async function runPatientSummaryJob(job: ScribeJob): Promise<void> {
+  const { patientId, clinicId, performedById } = job.data
+  if (!patientId || !clinicId) throw new UnrecoverableError('patient_summary_missing_ids')
+  const result = await patientSummaryService.regenerateSummary({
+    patientId,
+    clinicId,
+    performedById: performedById ?? null,
+  })
+  // Ids and provenance only. Not the summary, and not the notes behind it.
+  logStructured('Patient Summary Rebuilt', {
+    patientId,
+    status: result.status,
+    visitCount: result.visitCount,
+  })
 }
 
 export function createAiScribeWorker(): Worker<AiScribeJobData> {

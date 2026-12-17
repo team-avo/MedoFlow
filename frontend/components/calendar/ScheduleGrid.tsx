@@ -18,6 +18,7 @@ import {
   WORKING_START_HOUR,
 } from '@/lib/calendarUtils'
 import { calendarProviderLabel, type CalendarAppointment } from '@/lib/calendarApi'
+import { FollowUpBadge, FOLLOW_UP_LABEL, isFollowUp } from '@/components/appointments/FollowUpBadge'
 
 /**
  * Row height for one HOUR.
@@ -268,6 +269,7 @@ export function ScheduleGrid({
               // and the exact minute is still on the block's own tooltip, in
               // its aria-label, and in the sheet a click away.
               const narrow = lanes > 1
+              const followUp = isFollowUp(item)
 
               return (
                 <div
@@ -278,9 +280,13 @@ export function ScheduleGrid({
                   // hour rail supply the day and the half of the day. A screen reader
                   // has neither, so the label carries the date and the meridiem, and
                   // the clinician and service that a compact block may have dropped.
-                  aria-label={`${item.patient.name} at ${formatShortDateTime(item.startTime)} · ${providerLabel} · ${item.service.name}`}
+                  // F10: the marker on a block is an icon, because there is
+                  // no room for a word. The word goes here and in the title
+                  // instead, which is where everything a compact block drops
+                  // is recovered.
+                  aria-label={`${item.patient.name} at ${formatShortDateTime(item.startTime)} · ${providerLabel} · ${item.service.name}${followUp ? ` · ${FOLLOW_UP_LABEL}` : ''}`}
                   // Nothing a compact block leaves out is lost: hover recovers it.
-                  title={`${item.patient.name} · ${item.service.name} · ${providerLabel} · ${formatTimeRange(item.startTime, item.endTime)}`}
+                  title={`${item.patient.name} · ${item.service.name} · ${providerLabel} · ${formatTimeRange(item.startTime, item.endTime)}${followUp ? ` · ${FOLLOW_UP_LABEL}` : ''}`}
                   className={cn(
                     'pointer-events-auto absolute z-10 overflow-hidden rounded-xl p-1.5 shadow-sm transition-colors hover:z-20 hover:shadow-md',
                     interactive && 'cursor-pointer',
@@ -307,6 +313,7 @@ export function ScheduleGrid({
                 >
                   <div className="flex h-full flex-col">
                     <div className="flex items-center justify-between gap-1">
+                      {followUp && <FollowUpBadge appointment={item} iconOnly />}
                       <p
                         className={cn(
                           'truncate font-black uppercase tracking-tight text-slate-900',

@@ -1,5 +1,5 @@
 import api from './api'
-import type { AppointmentStatus } from './patientApi'
+import type { AppointmentStatus, VisitType } from './patientApi'
 
 /**
  * The calendar's own appointment shape (F2).
@@ -23,6 +23,9 @@ export interface CalendarAppointment {
   mode?: string | null
   timezone?: string | null
   recurringSeriesId?: string | null
+  /** F18/F10. The calendar read selects its columns by name, so these two are listed there. */
+  visitType?: VisitType
+  followUpForId?: string | null
   location: { id: string; name: string } | null
   service: { id: string; name: string }
   patient: { id: string; name: string }

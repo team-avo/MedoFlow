@@ -1,6 +1,6 @@
 # F19 + F11 · A follow-up price, and a payment link with the follow-up — walkthrough and verification
 
-**Date:** 2026-12-17 · **Branch:** `feat/c4-followup-pricing-and-payment-link` (from `development` at `d292210`) · **Data:** synthetic only · **Machine:** macOS, Node 22
+**Date:** 2026-12-17 · **Branch:** `feat/c4-followup-pricing-and-payment-link` (from `development` at `d292210`, merged up to `ee8a53b` after PR #39) · **Data:** synthetic only · **Machine:** macOS, Node 22
 
 **Trigger:** Khush's 2026-12-16 review, [medoflow-feature-list-2026-12-16.md](../arh-agent-docs/kush-notes/medoflow-feature-list-2026-12-16.md) §F19 and §F11. Both belong to Component 4, billing and payments.
 
@@ -82,7 +82,7 @@ Also corrected, two things the plan had assumed wrongly:
 
 ## 3. What changed, by layer
 
-Nine commits, oldest first.
+Nine commits, oldest first, plus the docs commit and the merge of PR #39 (§6.5).
 
 | SHA       | Commit                                                                                   |
 | --------- | ---------------------------------------------------------------------------------------- |
@@ -95,8 +95,9 @@ Nine commits, oldest first.
 | `cdc87f1` | feat(payments): a payment link the patient can act on, and a nudge from the doctor (F11) |
 | `bb08038` | test(payments): pin the payment link end to end, and fix the 500 it found (F11)          |
 | `8b97dc4` | test(e2e): the doctor's own prices, and the owner's payment settings (F19, F11)          |
+| `98e42f3` | docs(dev-log): walkthrough and verification for F19 and F11 |
 
-68 files, 5517 insertions, 319 deletions.
+68 files, 5517 insertions, 319 deletions, before the merge.
 
 ### 3.1 Data (`8cd78f9`)
 
@@ -189,7 +190,7 @@ The button sits in the **billing block at the foot of the main column**, not in 
 
 ## 4. Verification
 
-All run from the worktree at `8b97dc4`. Backend integration ran against a local Postgres (`mf_f19f11` on port 55432) built from migrations only, with the app connected as the non-owner `medoflow_app` role so the tenant guard and RLS are both live.
+All re-run from the worktree after the PR #39 merge. Backend integration ran against a local Postgres (`mf_f19f11` on port 55432) built from migrations only, with the app connected as the non-owner `medoflow_app` role so the tenant guard and RLS are both live.
 
 ```
 # ── Backend ──────────────────────────────────────────────────────────
@@ -197,39 +198,40 @@ pnpm run typecheck                                      clean
 pnpm run lint                                           clean (--max-warnings=0)
 pnpm run test:coverage
 #   Test Files  58 passed (58)
-#        Tests  962 passed (962)
-#    All files  34.21% lines   (ratchet: 17)
+#        Tests  954 passed (954)      (962 before the merge: PR #39 retired the
+#                                      editable terms blocks and their tests)
+#    All files  33.97% lines   (ratchet: 17)
 pnpm run test:integration:coverage
-#   Test Files  39 passed | 2 skipped (41)
-#        Tests  590 passed | 2 skipped (592)
-#   Statements : 69.33% ( 31522/45464 )     (ratchet: 33)
-#   Branches   : 71.05% ( 4876/6862 )       (ratchet: 59)
-#   Functions  : 71.88% ( 1171/1629 )       (ratchet: 31)
-#   Lines      : 69.33% ( 31522/45464 )     (ratchet: 33)
+#   Test Files  43 passed | 2 skipped (45)
+#        Tests  622 passed | 2 skipped (624)    (both branches' suites)
+#   Statements : 70.07% ( 32292/46083 )     (ratchet: 33)
+#   Branches   : 71.21% ( 5000/7021 )       (ratchet: 59)
+#   Functions  : 72.38% ( 1190/1644 )       (ratchet: 31)
+#   Lines      : 70.07% ( 32292/46083 )     (ratchet: 33)
 node scripts/check-synthetic-fixtures.js
-#   ✓ synthetic-fixture check passed (140 files scanned)
+#   ✓ synthetic-fixture check passed (144 files scanned)
 node scripts/audit-backend.js
 #   ✓ no unaccepted high/critical advisories in backend production dependencies
-pnpm exec prisma migrate status
-#   42 migrations found in prisma/migrations
-#   Database schema is up to date!
+pnpm exec prisma migrate deploy      # onto an empty database, as CI does
+#   44 migrations found in prisma/migrations
+#   All migrations have been successfully applied.
 
 # ── Frontend ─────────────────────────────────────────────────────────
 pnpm run typecheck                                      clean
 pnpm run lint                                           clean (--max-warnings=0)
 pnpm run test:coverage
-#   Test Files  84 passed (84)
-#        Tests  949 passed (949)
-#   Statements : 62.83% ( 5808/9243 )
-#   Branches   : 85.04% ( 1672/1966 )
-#   Functions  : 57.21% ( 337/589 )
-#   Lines      : 62.83% ( 5808/9243 )       (ratchet: 19)
+#   Test Files  91 passed (91)
+#        Tests  992 passed (992)
+#   Statements : 63.58% ( 5973/9394 )
+#   Branches   : 85% ( 1712/2014 )
+#   Functions  : 56.95% ( 352/618 )
+#   Lines      : 63.58% ( 5973/9394 )       (ratchet: 19)
 pnpm run build
-#   ✓ Compiled successfully in 21.1s
+#   ✓ Compiled successfully in 33.9s
 
 # ── Repo-wide ────────────────────────────────────────────────────────
 pnpm check:em-dash
-#   No em dashes in 1003 files.
+#   No em dashes in 1025 files.
 pnpm format:check
 #   73 pre-existing files fail. None of them is a file this branch changed
 #   (checked by intersecting the warn list with git diff --name-only).
@@ -265,7 +267,7 @@ npx playwright test cancel-reschedule.spec.ts clinic-onboarding.spec.ts   9 pass
 | Backend unit        | `paymentReadiness.test.ts`                   | 15            |
 | Backend unit        | `paymentLinkDue.test.ts`                     | 5             |
 | Backend unit        | `messaging.test.ts`                          | +5 (23 total) |
-| Backend integration | `followUpPricing.int.test.ts`                | 17            |
+| Backend integration | `followUpPricing.int.test.ts`                | 18            |
 | Backend integration | `paymentLink.int.test.ts`                    | 26            |
 | Frontend component  | `priceControl.test.tsx`                      | 7             |
 | Frontend component  | `remindToPayButton.test.tsx`                 | 3             |
@@ -330,9 +332,23 @@ The house pattern puts a setting next to what it governs. `requireOnboardingForm
 
 The cheap pre-filter is `linkTokens: { none: { kind: 'PAY' } }`, the exact analogue of `preVisitIntakeService`'s `formRequests: { none: { kind: 'INTAKE' } }`. The race-proof gate is the existing `Notification` unique key on `(userId, kind, appointmentId)`, written with `createMany({ skipDuplicates: true })` **before** the message goes out: a count of 0 means another tick, or another API instance, got there first. No new flag column.
 
-### 6.5 Conflict mitigation with the scheduling branch
+### 6.5 The merge with the scheduling branch, and the F18 switch
 
-`feat/component-1-scheduling` is in flight over some of the same files. Deliberate choices to make the merge small: migrations stamped `20261217...`; the button in the billing foot rather than the hero; `providerPricingApi.ts` as a new file instead of an edit to `availabilityApi.ts`, which that branch is rewriting; the new types in `patientApi.ts` rather than `types.ts`; and the provider self-resolution helper written with the same name and shape as theirs, so the merge is "delete the duplicate" rather than a rename. When F18 lands, `const isFollowUp = context?.followUp === true` becomes `data.visitType === 'FOLLOW_UP'` and the context option can be dropped; the comment at the call site says so.
+Component 1 scheduling landed on `development` as **PR #39** (`ee8a53b`) while this branch was finishing, and was merged up on 2026-12-17. 115 files on their side, 12 overlapping with this branch, **4 textual conflicts**, every one additive on both sides: `Clinic` gained `timezone` beside the two payment settings, `clinicService` and `clinicUpdateSchema` the same, and `bookProposal`'s context object gained `followUpForId` beside the follow-up flag. The other 8 overlapping files auto-merged.
+
+Merged rather than rebased, following the repo's own precedent (`2c67a8d`, `development` merged into `feat/f1-patient-forms`): one resolution pass instead of up to ten, and PRs are squashed into `development` anyway, so the branch's own shape never reaches it.
+
+The mitigations held. Migrations stamped `20261217...`, renamed on merge to `...020000` and `...030000` so they sort after their same-day `20261217000000_drop_form_terms_blocks` rather than tying with it; the button in the billing foot, away from the hero they were rewriting; `providerPricingApi.ts` as a new file rather than an edit to `availabilityApi.ts`, which they rewrote wholesale; the new types in `patientApi.ts` rather than `types.ts`.
+
+**The F18 switch is taken.** `Appointment.visitType` now exists, so the one-line change the plan promised is made:
+
+```ts
+const isFollowUp = data.visitType === 'FOLLOW_UP' // was: context?.followUp === true
+```
+
+and the `followUp` context option is gone. So is F19's own `getMyProviderId` / `resolveMyProviderId` pair: F16 landed `requireMyProviderId` with identical scoping and the identical 404, so that merge was the delete it was written to be rather than a rename.
+
+**One thing the switch changes about the threat model, and the test that now covers it.** `followUp` lived on the context precisely because `CreateAppointmentData` is filled from request bodies. `visitType` *is* in the request body, so the price now depends on the controller's guard, `...(staffBooking && visitType ? { visitType } : {})`. That guard was already there, written with the same reasoning, and their `visitTypeAndFollowUp.int.test.ts` asserts the label it produces. What nothing asserted was the money, so `followUpPricing.int.test.ts` gained **"refuses a patient who labels their own first visit a follow-up"**: a patient self-booking with `visitType: 'FOLLOW_UP'` is charged 100, not 60. The guard and the price can now only be broken together.
 
 ---
 
@@ -367,7 +383,7 @@ The cheap pre-filter is `linkTokens: { none: { kind: 'PAY' } }`, the exact analo
 2. **A notified-but-undelivered link is never retried.** The notification row is written before the message is sent, so a transport failure is not picked up again by the sweep. This is the same trade-off `providerReminderService` already makes, and it is softer here: the in-portal notification is itself a channel, and Remind patient is the recovery path. The service header says so.
 3. **`confirmPayment` still does not retrieve the intent from Stripe** before marking a payment PAID. That is a known Component 4 gap (F4.2) and was deliberately left alone: this branch widened the guard, it did not change what the guard trusts.
 4. **`GET /providers/:id/services` already admits `Role.PROVIDER`**, so a doctor can read a colleague's overrides. The new screen reads `/me/services` and does not widen this, but the existing route is worth narrowing separately.
-5. **The follow-up signal is a booking-context flag, not `visitType`.** F18 is not on `development`. One line changes when it lands.
+5. ~~The follow-up signal is a booking-context flag, not `visitType`.~~ **Resolved on the merge with PR #39:** it now reads `data.visitType === 'FOLLOW_UP'`. See §6.5.
 6. **The lead is clinic-wide**, not per service or per provider. Khush asked for a clinic setting, and that is what this is.
 7. **No partial payments through the link.** A part-paid visit is refused and sent to the desk or the invoice, which is correct but is a dead end for a patient who wants to pay the rest online.
 

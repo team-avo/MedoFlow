@@ -46,6 +46,7 @@ export const RESERVED_SITE_SEGMENTS: ReadonlySet<string> = new Set([
   'onboarding',
   'consultation',
   'intake',
+  'patient',
   // App-only flows (WS1 session handoff, WS4 clinic sign-up).
   'auth',
   'get-started',

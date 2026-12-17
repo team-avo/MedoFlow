@@ -6,9 +6,10 @@
  *    clinic can't remove. F9: the wording below is the DEFAULT, not the
  *    required, wording: a clinic may reword the question and both answers, but
  *    not what the answers mean (see consentFieldProblem). A long consent notice
- *    belongs in a terms block above the question, not in the question's own
- *    label, which shares the 200-character cap with every other field label.
- *    The rest is the CTO-21 health history.
+ *    does not belong in the question's own label, which shares the
+ *    200-character cap with every other field label; the patient terms and
+ *    conditions are a static page the form links to, the same for every
+ *    clinic. The rest is the CTO-21 health history.
  *  - INTAKE: one per doctor, sent before every visit after the first. Each
  *    doctor starts from this short default and edits it.
  *

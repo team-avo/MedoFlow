@@ -137,9 +137,18 @@ describe('edge routing (middleware.ts)', () => {
       '/account/appointments',
       '/consultation/tok',
       '/intake/x',
+      // The patient terms, linked from the onboarding form. Before this was
+      // in PATIENT_PATHS it fell through to the rewrite below and the patient
+      // got the clinic's own 404 on the one host they reach the form from.
+      '/patient/terms-and-conditions',
     ]) {
       expect(go('everwell.medoflow.test', p)).toEqual({ action: 'next' })
     }
+    // A clinic page called "patients" is still the clinic's own.
+    expect(go('everwell.medoflow.test', '/patients')).toEqual({
+      action: 'rewrite',
+      pathname: '/clinic-site/everwell.medoflow.test/patients',
+    })
     expect(go('everwell.medoflow.test', '/book/svc_1', '?clinicId=c1')).toEqual({ action: 'next' })
     expect(go('everwell.medoflow.test', '/site-samples/hero.svg')).toEqual({ action: 'next' })
     expect(go('everwell.medoflow.test', '/Medoflow-logo.svg')).toEqual({ action: 'next' })

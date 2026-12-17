@@ -5,6 +5,8 @@ import prisma from '../config/prisma'
 import { successResponse } from '../utils/apiResponse'
 import { asyncHandler } from '../utils/asyncHandler'
 import * as clinicPatientService from '../services/clinicPatientService'
+import * as patientSummaryService from '../services/patientSummaryService'
+import { logRead } from '../services/auditService'
 
 export const getMyPackages = asyncHandler(
   async (req: Request, res: Response, _next: NextFunction): Promise<void> => {
@@ -70,5 +72,38 @@ export const createClinicPatient = asyncHandler(
       req.user!.id
     )
     successResponse(res, result.created ? 201 : 200, 'Patient ready', result)
+  }
+)
+
+/**
+ * GET /patients/:patientId/collective-summary (F12)
+ *
+ * The stored AI summary of this patient's history, the visits it was built
+ * from, and every appointment the clinic has for them so the modal can label
+ * each one.
+ *
+ * Reading it is reading a patient's whole clinical history at once, so every
+ * visit record behind it is audited individually, exactly as the scribe's
+ * longitudinal endpoint does. This never generates: a read must not spend a
+ * model call, and opening the modal twice must show the same text.
+ */
+export const getCollectiveSummary = asyncHandler(
+  async (req: Request, res: Response, _next: NextFunction): Promise<void> => {
+    const clinicId = req.clinicId!
+    const patientId = req.params.patientId as string
+    await patientSummaryService.assertMayReadSummary(req.user!.id, clinicId)
+
+    const view = await patientSummaryService.getSummaryView(patientId, clinicId)
+    for (const visitRecordId of view.readVisitRecordIds) {
+      await logRead(req, { entityType: 'VisitRecord', entityId: visitRecordId, clinicId })
+    }
+    await logRead(req, {
+      entityType: 'PatientCollectiveSummary',
+      entityId: patientId,
+      clinicId,
+    })
+
+    const { readVisitRecordIds: _audited, ...payload } = view
+    successResponse(res, 200, 'Patient summary retrieved', payload)
   }
 )

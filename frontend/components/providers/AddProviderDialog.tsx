@@ -65,6 +65,11 @@ export function AddProviderDialog({ open, onOpenChange }: AddProviderDialogProps
     reset,
     formState: { errors, isSubmitting },
   } = useForm<AddProviderFormData>({
+    // F21: errors appear when a field is left, not only when the form is
+    // submitted. No form in the repo set `mode`, which is why a staff member
+    // filled in a whole dialog before being told what was wrong with the
+    // first field.
+    mode: 'onTouched',
     resolver: zodResolver(addProviderSchema),
     defaultValues: {
       firstName: '',

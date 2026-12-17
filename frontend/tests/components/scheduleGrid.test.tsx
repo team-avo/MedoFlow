@@ -280,3 +280,27 @@ describe('ScheduleGrid headers come from the date key', () => {
     vi.unstubAllEnvs()
   })
 })
+
+describe('a follow-up on the grid (F10)', () => {
+  it('marks the block with an icon and puts the word where a compact block is read', () => {
+    render(
+      <ScheduleGrid
+        columns={column([apt({ id: 'f', visitType: 'FOLLOW_UP', followUpForId: 'origin' })])}
+      />
+    )
+
+    // The label and the title are the documented recovery path for anything a
+    // 30-minute block drops, so the marker has to be in both. An icon alone
+    // would be invisible to a screen reader and to anyone hovering.
+    const block = screen.getByLabelText(/ at /)
+    expect(block.getAttribute('aria-label')).toMatch(/Follow-up$/)
+    expect(block.getAttribute('title')).toMatch(/Follow-up$/)
+  })
+
+  it('leaves an ordinary visit unmarked', () => {
+    render(<ScheduleGrid columns={column([apt({ id: 'c', visitType: 'CONSULTATION' })])} />)
+    const block = screen.getByLabelText(/ at /)
+    expect(block.getAttribute('aria-label')).not.toMatch(/Follow-up/)
+    expect(block.getAttribute('title')).not.toMatch(/Follow-up/)
+  })
+})

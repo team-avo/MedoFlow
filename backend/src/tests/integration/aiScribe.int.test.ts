@@ -418,6 +418,24 @@ describe('the pipeline (FR-3 … FR-7) and human in the loop (B2.3)', () => {
     }
   })
 
+  it('F12: approving queues a rebuild of the patient summary, with ids only', async () => {
+    const { sessionId } = await draftedSession()
+    const ok = await api(server.url, `/ai-scribe/session/${sessionId}/approve`, {
+      token: aProvider,
+      body: {},
+    })
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200)
+
+    const job = queued.find(
+      (j) => j.data.kind === 'patient-summary' && j.data.sessionId === sessionId
+    )
+    expect(job, 'approval should queue a patient-summary rebuild').toBeDefined()
+    expect(job!.data.patientId).toBe(A.users.patient.id)
+    expect(job!.data.clinicId).toBe(A.clinicId)
+    // B2.6 again: ids only. Nothing clinical travels in a job payload.
+    expect(JSON.stringify(job!.data)).not.toMatch(/fatigue|Vitamin|Provider:|Patient:/i)
+  })
+
   it('a duplicate or late job for an approved session is a no-op', async () => {
     const { sessionId } = await draftedSession()
     const ok = await api(server.url, `/ai-scribe/session/${sessionId}/approve`, {

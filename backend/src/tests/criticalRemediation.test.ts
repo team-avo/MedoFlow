@@ -8,6 +8,7 @@ import * as appointmentController from '../controllers/appointmentController'
 import * as appointmentService from '../services/appointmentService'
 import * as visitService from '../services/visitService'
 import * as auditService from '../services/auditService'
+import { setAiScribeQueueForTests } from '../queues/aiScribeQueue'
 
 // Module namespace exports are getter-only; redefine instead of assigning.
 const restore = <T extends object, K extends keyof T>(object: T, key: K, value: T[K]) => {
@@ -27,6 +28,17 @@ test('approving a note finalizes it without auto-publishing patient summary', as
   const originalLogAudit = auditService.logAudit
 
   let updatedAiSessionData: Record<string, unknown> | null = null
+
+  // F12 queues the patient summary rebuild from the post-commit block. This
+  // test has no Redis, and without a stand-in the queue client would open a
+  // connection that never answers.
+  const queued: unknown[] = []
+  setAiScribeQueueForTests({
+    add: (async (_name: string, data: unknown) => {
+      queued.push(data)
+      return { id: 'job-1' }
+    }) as never,
+  })
 
   try {
     ;(prisma.aIScribeSession.findFirst as any) = async () => ({
@@ -87,7 +99,12 @@ test('approving a note finalizes it without auto-publishing patient summary', as
 
     assert.equal((updatedAiSessionData as any)?.patientSummaryPublished, false)
     assert.equal((session as any)?.patientSummaryPublished, false)
+    // The per-visit summary stays unpublished; what approval queues is the
+    // patient-level rolling summary, which is a different artefact.
+    assert.equal(queued.length, 1)
+    assert.equal((queued[0] as any)?.kind, 'patient-summary')
   } finally {
+    setAiScribeQueueForTests(null)
     restore(prisma.aIScribeSession, 'findFirst', originalFindFirst)
     restore(prisma.aIScribeSession, 'findUnique', originalFindUnique)
     restore(prisma, '$transaction', originalTransaction)
