@@ -35,6 +35,7 @@ import {
 import type { DateRangeOption, DateRange } from '@/components/ui-system/DateRangeFilter'
 import { PageContainer } from '@/components/layout'
 import { BookingSetupSteps } from '@/components/dashboard/BookingSetupSteps'
+import { PaymentsSettingsCard } from '@/components/dashboard/PaymentsSettingsCard'
 import {
   Dialog,
   DialogContent,
@@ -56,6 +57,8 @@ const serviceSchema = z.object({
   name: z.string().min(1, 'Name is required'),
   duration: z.coerce.number().min(1, 'Duration must be at least 1'),
   defaultPrice: z.string().min(1, 'Price is required'),
+  /** F19: blank means a follow-up costs the same as a first visit. */
+  followUpPrice: z.string().optional(),
   disciplineId: z.string().min(1, 'Discipline is required'),
   recommendedProductIds: z.array(z.string()).optional(),
   /** CTO-31: in person or a video visit, by default. */
@@ -96,6 +99,7 @@ function ServiceForm({
       name: '',
       duration: 30,
       defaultPrice: '',
+      followUpPrice: '',
       disciplineId: '',
       recommendedProductIds: [],
       defaultMode: 'IN_PERSON',
@@ -175,6 +179,26 @@ function ServiceForm({
               </p>
             )}
           </div>
+        </div>
+
+        <div>
+          <label htmlFor="followUpPrice" className="block text-sm font-bold text-slate-700 mb-1">
+            Follow-up price ($)
+          </label>
+          <AppInput
+            id="followUpPrice"
+            type="text"
+            placeholder="Same as the price above"
+            {...register('followUpPrice')}
+            className="rounded-xl"
+          />
+          <p className="mt-1 text-xs text-slate-500">
+            Leave blank to charge the same as the consultation. A follow-up booked from a
+            consultation is charged this instead.
+          </p>
+          {errors.followUpPrice && (
+            <p className="mt-1 text-xs text-rose-600 font-medium">{errors.followUpPrice.message}</p>
+          )}
         </div>
 
         <div>
@@ -314,6 +338,8 @@ export default function ServicesPage() {
       name: data.name,
       duration: data.duration,
       defaultPrice: data.defaultPrice,
+      // Blank means "no follow-up price", which is null, not an empty string.
+      followUpPrice: data.followUpPrice?.trim() ? data.followUpPrice.trim() : null,
       disciplineId: data.disciplineId,
       recommendedProductIds: data.recommendedProductIds,
       defaultMode: data.defaultMode,
@@ -328,6 +354,7 @@ export default function ServicesPage() {
         name: data.name,
         duration: data.duration,
         defaultPrice: data.defaultPrice,
+        followUpPrice: data.followUpPrice?.trim() ? data.followUpPrice.trim() : null,
         disciplineId: data.disciplineId,
         recommendedProductIds: data.recommendedProductIds,
         defaultMode: data.defaultMode,
@@ -378,6 +405,9 @@ export default function ServicesPage() {
       />
 
       <BookingSetupSteps />
+
+      {/* F11: when the clinic takes the money, read beside the prices. */}
+      {canEdit && <PaymentsSettingsCard />}
 
       <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
         <KPIStatCard
@@ -432,36 +462,55 @@ export default function ServicesPage() {
                 render: (s) => <span className="font-black text-slate-900">${s.defaultPrice}</span>,
               },
               {
+                key: 'followUpPrice',
+                header: 'Follow-up Price',
+                render: (s) =>
+                  s.followUpPrice ? (
+                    <span className="font-black text-slate-900">${s.followUpPrice}</span>
+                  ) : (
+                    <span className="text-xs italic text-slate-400">Same as base</span>
+                  ),
+              },
+              {
                 key: 'actions',
                 header: '',
                 className: 'text-right',
+                // canEdit gated only the Add button, so a non-owner was shown
+                // Edit and Archive controls that the API refuses.
                 render: (s) => (
                   <div className="flex justify-end gap-2 pr-4">
-                    <AppButton
-                      variant="ghost"
-                      size="icon"
-                      className="rounded-full hover:bg-slate-50"
-                      onClick={() => {
-                        setEditing(s)
-                        setEditOpen(true)
-                      }}
-                    >
-                      <Edit2 className="h-4 w-4" />
-                    </AppButton>
-                    <AppButton
-                      variant="ghost"
-                      size="icon"
-                      className="rounded-full hover:bg-rose-50 text-slate-400 hover:text-rose-600"
-                      onClick={() =>
-                        showModal({
-                          title: 'Archive Service',
-                          description: 'Are you sure?',
-                          onAction: () => archiveMutation.mutate(s.id),
-                        })
-                      }
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </AppButton>
+                    {!canEdit && <span className="text-xs text-slate-400">View only</span>}
+                    {canEdit && (
+                      <>
+                        <AppButton
+                          variant="ghost"
+                          size="icon"
+                          className="rounded-full hover:bg-slate-50"
+                          aria-label={`Edit ${s.name}`}
+                          onClick={() => {
+                            setEditing(s)
+                            setEditOpen(true)
+                          }}
+                        >
+                          <Edit2 className="h-4 w-4" />
+                        </AppButton>
+                        <AppButton
+                          variant="ghost"
+                          size="icon"
+                          className="rounded-full hover:bg-rose-50 text-slate-400 hover:text-rose-600"
+                          aria-label={`Archive ${s.name}`}
+                          onClick={() =>
+                            showModal({
+                              title: 'Archive Service',
+                              description: 'Are you sure?',
+                              onAction: () => archiveMutation.mutate(s.id),
+                            })
+                          }
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </AppButton>
+                      </>
+                    )}
                   </div>
                 ),
               },
@@ -501,6 +550,7 @@ export default function ServicesPage() {
                   name: editing.name,
                   duration: editing.duration,
                   defaultPrice: editing.defaultPrice,
+                  followUpPrice: editing.followUpPrice ?? '',
                   disciplineId: editing.discipline.id,
                   recommendedProductIds: editing.recommendedProducts?.map((p) => p.id) || [],
                   defaultMode: editing.defaultMode ?? 'IN_PERSON',

@@ -414,26 +414,33 @@ model Brand {
 }
 
 model Clinic {
-  id                    String   @id @default(cuid())
-  tenantId              String
-  name                  String
-  email                 String
-  slug                  String?  @unique
-  logoUrl               String?
-  themeColor            String?
-  subscriptionPlan      String   @default("free")
-  isActive              Boolean  @default(true)
-  aiEnabled             Boolean  @default(true)
+  id                        String   @id @default(cuid())
+  tenantId                  String
+  name                      String
+  email                     String
+  slug                      String?  @unique
+  logoUrl                   String?
+  themeColor                String?
+  subscriptionPlan          String   @default("free")
+  isActive                  Boolean  @default(true)
+  aiEnabled                 Boolean  @default(true)
   /// F1: the consultation room stays locked until the patient's onboarding
   /// form is complete. On by default; a clinic may relax it.
-  requireOnboardingForm Boolean  @default(true)
+  requireOnboardingForm     Boolean  @default(true)
   /// F20: the zone the clinic's own day is read in, and the default every
   /// staff screen prints times in. Null means "fall back to the launch
   /// location", which is where existing clinics started; Location.timezone
   /// stays the authority for what hours a location actually keeps.
-  timezone              String?
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
+  timezone                  String?
+  /// F11: whether the clinic asks a patient to pay before the visit. Off by
+  /// default, which is pay at the desk, exactly as every clinic behaves today.
+  /// It never blocks the appointment: the visit stays confirmed either way.
+  collectPaymentBeforeVisit Boolean  @default(false)
+  /// F11: how many hours before the visit the payment link is sent. Null means
+  /// send it as soon as the follow-up is booked.
+  paymentLinkLeadHours      Int?
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
 
   tenant                     Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   users                      User[]
@@ -1034,6 +1041,10 @@ model Service {
   slug                    String?
   duration                Int
   defaultPrice            Decimal         @db.Decimal(10, 2)
+  /// F19: what a follow-up visit of this service costs. Null means a follow-up
+  /// is charged the same as a first visit, so an untouched service keeps its
+  /// current price. A deliberate 0 is a real decision and is honoured.
+  followUpPrice           Decimal?        @db.Decimal(10, 2)
   taxApplicable           Boolean         @default(false)
   minimumNoticeMinutes    Int?            @default(0)
   maxFutureBookingDays    Int?            @default(365)
@@ -1071,12 +1082,15 @@ model Service {
 }
 
 model ProviderService {
-  id            String   @id @default(cuid())
-  providerId    String
-  serviceId     String
-  priceOverride Decimal? @db.Decimal(10, 2)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id                    String   @id @default(cuid())
+  providerId            String
+  serviceId             String
+  priceOverride         Decimal? @db.Decimal(10, 2)
+  /// F19: this clinician's own follow-up price for this service. Null falls
+  /// back to Service.followUpPrice, then to the standard price chain.
+  followUpPriceOverride Decimal? @db.Decimal(10, 2)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 
   provider Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
   service  Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
@@ -1223,6 +1237,7 @@ model Appointment {
   consultationSessions ConsultationSession[]
   cartItem             CartItem?
   packageSessionUsages PackageSessionUsage[]
+  linkTokens           AppointmentLinkToken[]
 
   @@index([providerId])
   @@index([patientId])
@@ -2390,20 +2405,30 @@ model Notification {
 /// F2: the patient's own link to cancel or rebook a follow-up. Only a
 /// SHA-256 hash of the token is stored, and only the owning patient may open it.
 model AppointmentLinkToken {
-  id            String    @id @default(cuid())
+  id            String              @id @default(cuid())
   clinicId      String
   appointmentId String
   patientId     String
-  tokenHash     String    @unique
+  tokenHash     String              @unique
+  /// F11: what the link is for. MANAGE cancels or rebooks (F2); PAY opens the
+  /// payment page. A token minted for one kind is refused for the other.
+  kind          AppointmentLinkKind @default(MANAGE)
   expiresAt     DateTime
   /// First time the patient opened it.
   usedAt        DateTime?
-  createdAt     DateTime  @default(now())
+  createdAt     DateTime            @default(now())
 
-  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinic      Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
 
   @@index([clinicId])
   @@index([appointmentId])
+}
+
+/// F11: what an AppointmentLinkToken lets the patient do.
+enum AppointmentLinkKind {
+  MANAGE
+  PAY
 }
 
 model CheckoutLinkToken {

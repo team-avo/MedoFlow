@@ -28,7 +28,8 @@ export const create = asyncHandler(
     const clinicId = req.user!.clinicId!
     const pkg = await packageService.createPackage(
       clinicId,
-      req.body as packageService.CreatePackageInput
+      req.body as packageService.CreatePackageInput,
+      req.user!.id
     )
     successResponse(res, 201, 'Package created successfully', { package: pkg })
   }
@@ -41,7 +42,8 @@ export const update = asyncHandler(
     const pkg = await packageService.updatePackage(
       id,
       clinicId,
-      req.body as packageService.UpdatePackageInput
+      req.body as packageService.UpdatePackageInput,
+      req.user!.id
     )
     successResponse(res, 200, 'Package updated successfully', { package: pkg })
   }
@@ -51,7 +53,7 @@ export const remove = asyncHandler(
   async (req: Request, res: Response, _next: NextFunction): Promise<void> => {
     const clinicId = req.user!.clinicId!
     const id = req.params.id as string
-    await packageService.deletePackage(id, clinicId)
+    await packageService.deletePackage(id, clinicId, req.user!.id)
     successResponse(res, 200, 'Package deleted successfully')
   }
 )

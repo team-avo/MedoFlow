@@ -301,6 +301,7 @@ test('expired consultation token is rotated when session is reopened', async () 
 test('explicit payment intent creation is idempotent when a pending intent already exists', async () => {
   const originalAppointmentFindFirst = prisma.appointment.findFirst
   const originalPaymentFindFirst = prisma.payment.findFirst
+  const originalInvoiceFindFirst = prisma.invoice.findFirst
   const originalStripeCreate = stripe.paymentIntents.create
 
   let stripeCreateCalls = 0
@@ -324,6 +325,10 @@ test('explicit payment intent creation is idempotent when a pending intent alrea
       stripePaymentIntentId: 'pi_existing',
       createdAt: new Date(),
     })
+    // F11: canTakePaymentNow asks whether an invoice for this visit was part
+    // paid at the desk, so an unstubbed invoice lookup would reach for a real
+    // database here. This booking has no invoice.
+    ;(prisma.invoice.findFirst as any) = async () => null
     ;(stripe.paymentIntents.create as any) = async () => {
       stripeCreateCalls += 1
       return { id: 'pi_new', client_secret: 'pi_secret_new' }
@@ -339,6 +344,7 @@ test('explicit payment intent creation is idempotent when a pending intent alrea
   } finally {
     restore(prisma.appointment, 'findFirst', originalAppointmentFindFirst)
     restore(prisma.payment, 'findFirst', originalPaymentFindFirst)
+    restore(prisma.invoice, 'findFirst', originalInvoiceFindFirst)
     restore(stripe.paymentIntents, 'create', originalStripeCreate)
   }
 })
@@ -347,6 +353,7 @@ test('explicit payment intent creation creates a pending payment when none exist
   const originalAppointmentFindFirst = prisma.appointment.findFirst
   const originalPaymentFindFirst = prisma.payment.findFirst
   const originalPaymentCreate = prisma.payment.create
+  const originalInvoiceFindFirst = prisma.invoice.findFirst
   const originalLogAudit = auditService.logAudit
   const originalStripeCreate = stripe.paymentIntents.create
   const originalProfileFindFirst = prisma.patientCommerceProfile.findFirst
@@ -368,6 +375,8 @@ test('explicit payment intent creation creates a pending payment when none exist
       bookingHoldExpiresAt: new Date(Date.now() + 60_000),
     })
     ;(prisma.payment.findFirst as any) = async () => null
+    // F11: see the note in the test above. No invoice for this visit.
+    ;(prisma.invoice.findFirst as any) = async () => null
     ;(prisma.payment.create as any) = async ({ data }: { data: Record<string, unknown> }) => {
       createdPaymentData = data
       return { id: 'payment-1', ...data }
@@ -397,6 +406,7 @@ test('explicit payment intent creation creates a pending payment when none exist
     restore(prisma.appointment, 'findFirst', originalAppointmentFindFirst)
     restore(prisma.payment, 'findFirst', originalPaymentFindFirst)
     restore(prisma.payment, 'create', originalPaymentCreate)
+    restore(prisma.invoice, 'findFirst', originalInvoiceFindFirst)
     restore(auditService, 'logAudit', originalLogAudit)
     restore(stripe.paymentIntents, 'create', originalStripeCreate)
   }

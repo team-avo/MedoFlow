@@ -41,6 +41,11 @@ test('provider: Appointments (not Queue), no Video Room, no Store', async ({ pag
     'href',
     '/dashboard/settings/integrations'
   )
+  // F19: their own rates, which only the owner could reach before.
+  await expect(nav.getByRole('link', { name: 'My services and prices' })).toHaveAttribute(
+    'href',
+    '/dashboard/provider/services'
+  )
 })
 
 test('the retired Video Room URL always redirects to Appointments', async ({ page }) => {

@@ -19,7 +19,13 @@ import {
   messagingConfigProblems,
   MINIMAL_NO_PHI,
 } from '../services/messaging/config'
-import { followUpBooked } from '../services/messaging/templates'
+import {
+  followUpBooked,
+  paymentDue,
+  paymentLinkNotificationTitle,
+  preVisitForm,
+  registrationForm,
+} from '../services/messaging/templates'
 import { normalisePhone, setSmsFetchForTests, smsChannel } from '../services/messaging/sms'
 
 const TWILIO = {
@@ -262,5 +268,93 @@ describe('the follow-up message body (the privacy rule)', () => {
     expect(body).toBe(
       'Your next appointment at Back Pain Clinic is Wed 16 Dec at 9:30 AM. To change or cancel it: https://x.test'
     )
+  })
+})
+
+describe('F11: the payment link in a patient message', () => {
+  const START = new Date('2026-12-16T09:30:00.000Z')
+
+  it('rides along with the booking news, as one message and not two', () => {
+    const body = followUpBooked({
+      clinicName: 'Northside Physio',
+      startTime: START,
+      timezone: 'UTC',
+      link: 'https://x.test/manage',
+      payLink: 'https://x.test/pay',
+    }).body
+    expect(body).toBe(
+      'Your next appointment at Northside Physio is Wed 16 Dec at 9:30 AM. To change or cancel it:' +
+        ' https://x.test/manage You can pay for it in advance here: https://x.test/pay'
+    )
+  })
+
+  it('leaves the body untouched when the clinic takes payment at the desk', () => {
+    const payload = {
+      clinicName: 'Northside Physio',
+      startTime: START,
+      timezone: 'UTC',
+      link: 'https://x.test/manage',
+    }
+    expect(followUpBooked(payload).body).toBe(followUpBooked({ ...payload }).body)
+    expect(followUpBooked(payload).body).not.toContain('pay')
+  })
+
+  it('says the appointment stands, so a chase does not read as a cancellation', () => {
+    const message = paymentDue({
+      clinicName: 'Northside Physio',
+      startTime: START,
+      timezone: 'UTC',
+      payLink: 'https://x.test/pay',
+    })
+    expect(message.body).toContain('Wed 16 Dec at 9:30 AM')
+    expect(message.body).toContain('https://x.test/pay')
+    expect(message.body).toContain('booked either way')
+  })
+
+  it('carries no service name or clinician, in the body or the stored title', () => {
+    const serialized = JSON.stringify([
+      paymentDue({
+        clinicName: 'Northside Physio',
+        startTime: START,
+        timezone: 'UTC',
+        payLink: 'https://x.test/pay',
+      }),
+      paymentLinkNotificationTitle('Northside Physio'),
+    ]).toLowerCase()
+    for (const forbidden of ['consultation', 'follow-up appointment for', 'dr.', 'reason']) {
+      expect(serialized).not.toContain(forbidden)
+    }
+  })
+
+  it('never states an amount, in any template', () => {
+    // A price is not PHI on its own, but a clinic with a published price list
+    // makes a figure on a lock screen a usable guess at what was booked. The
+    // amount belongs on the payment page, behind sign-in.
+    const every = JSON.stringify([
+      followUpBooked({
+        clinicName: 'C',
+        startTime: START,
+        timezone: 'UTC',
+        link: 'https://x.test/m',
+        payLink: 'https://x.test/p',
+      }),
+      paymentDue({
+        clinicName: 'C',
+        startTime: START,
+        timezone: 'UTC',
+        payLink: 'https://x.test/p',
+      }),
+      preVisitForm({
+        clinicName: 'C',
+        startTime: START,
+        timezone: 'UTC',
+        link: 'https://x.test/f',
+      }),
+      registrationForm({ clinicName: 'C', link: 'https://x.test/r' }),
+      paymentLinkNotificationTitle('C'),
+    ])
+    expect(every).not.toMatch(/[$£€]|\bUSD\b|\bGBP\b|\bEUR\b/)
+    // And no bare decimal amount either, e.g. "60.00".
+    expect(every).not.toMatch(/\d+\.\d{2}\b/)
   })
 })

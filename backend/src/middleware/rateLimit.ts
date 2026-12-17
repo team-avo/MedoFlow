@@ -168,3 +168,28 @@ export const npiLookupRateLimit = rateLimit({
   legacyHeaders: false,
   message: { success: false, error: 'Too many NPI look-ups. Wait a minute and try again.' },
 })
+
+/**
+ * F11: Remind patient, on an unpaid visit. Keyed on the staff member AND the
+ * appointment together, so chasing several patients in a busy clinic is fine
+ * while texting one patient ten times is not. A repeat press is meant to
+ * re-send: chasing is the feature. The limit is on how fast.
+ *
+ * PAYMENT_REMINDER_RATE_LIMIT_MAX overrides.
+ */
+export const paymentReminderRateLimit = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: () => Number(process.env.PAYMENT_REMINDER_RATE_LIMIT_MAX) || 3,
+  keyGenerator: (req) =>
+    req.user?.id
+      ? `user:${req.user.id}:appointment:${String(req.params.id ?? 'none')}`
+      : ipKeyGenerator(req.ip ?? ''),
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    code: 'rate_limited',
+    message: 'That patient has just been reminded. Try again in a few minutes.',
+    error: 'That patient has just been reminded. Try again in a few minutes.',
+  },
+})

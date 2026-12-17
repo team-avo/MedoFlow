@@ -31,6 +31,7 @@ import {
   ShieldCheck,
   Download,
   AlertCircle,
+  CreditCard,
 } from 'lucide-react'
 
 export default function PatientAppointmentDetailPage() {
@@ -76,6 +77,22 @@ export default function PatientAppointmentDetailPage() {
     enabled: !!appointment?.id,
     refetchInterval: 10000,
   })
+
+  /**
+   * F11: the payment row used to read "Paid" for every visit, whatever had
+   * happened. It now reads the real status, and an unpaid visit the clinic
+   * takes payment for gets a way to pay from here, so a reminder in the portal
+   * has somewhere obvious to lead. A follow-up booked at a consultation reads
+   * 'NONE', not 'PENDING'.
+   */
+  const amountDue = Number(appointment?.priceAtBooking ?? 0)
+  const isPaid = appointment?.paymentStatus === 'PAID'
+  const canPayNow =
+    !!appointment &&
+    !isPaid &&
+    amountDue > 0 &&
+    appointment.status !== 'CANCELLED' &&
+    appointment.status !== 'NO_SHOW'
 
   if (appointmentLoading || !appointment) {
     return (
@@ -271,14 +288,34 @@ export default function PatientAppointmentDetailPage() {
                 {
                   label: 'Payment',
                   value: (
-                    <span className="text-emerald-600 font-bold uppercase tracking-tighter text-xs">
-                      Paid
+                    <span
+                      className={
+                        isPaid
+                          ? 'text-emerald-600 font-bold uppercase tracking-tighter text-xs'
+                          : 'text-amber-700 font-bold uppercase tracking-tighter text-xs'
+                      }
+                      data-testid="patient-payment-status"
+                    >
+                      {isPaid ? 'Paid' : amountDue > 0 ? 'Due' : 'Nothing to pay'}
                     </span>
                   ),
                   isTotal: true,
                 },
               ]}
-              footer="Receipt available in Billing history."
+              actions={
+                canPayNow ? (
+                  <AppButton className="w-full rounded-full" asChild>
+                    <Link href={`/account/appointments/${id}/pay`}>
+                      <CreditCard className="mr-2 h-4 w-4" /> Pay now
+                    </Link>
+                  </AppButton>
+                ) : undefined
+              }
+              footer={
+                isPaid
+                  ? 'Receipt available in Billing history.'
+                  : 'Your appointment is confirmed whether or not you pay in advance.'
+              }
             />
 
             {/* AI Scribe Consent Panel */}

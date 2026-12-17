@@ -1,8 +1,10 @@
 import { assignNewServiceToSoloProvider } from './ownerProviderService'
+import type { Prisma } from '@prisma/client'
 import prisma from '../config/prisma'
 import { clinicScope } from '../config/tenantContext'
 import type { ApiError } from '../types/errors'
 import * as auditService from './auditService'
+import { priceAuditValue, priceChanged } from '../utils/money'
 import { uniqueEntitySlug } from '../site/services/slugService'
 
 export interface CreateServiceData {
@@ -10,6 +12,12 @@ export interface CreateServiceData {
   name: string
   duration: number
   defaultPrice: number | string
+  /**
+   * F19: what a follow-up of this service costs. Undefined on create and on
+   * update means "leave it alone"; null clears it, so follow-ups go back to
+   * costing the same as a first visit.
+   */
+  followUpPrice?: number | string | null
   taxApplicable?: boolean
   defaultMode?: 'IN_PERSON' | 'VIRTUAL'
   recommendedProductIds?: string[]
@@ -53,6 +61,7 @@ export const createService = async (
       slug: await uniqueEntitySlug('service', clinicId, data.name),
       duration: data.duration,
       defaultPrice: data.defaultPrice,
+      followUpPrice: data.followUpPrice ?? null,
       taxApplicable: data.taxApplicable ?? false,
       defaultMode: data.defaultMode ?? 'IN_PERSON',
       recommendedProducts: {
@@ -146,6 +155,9 @@ export const updateService = async (
       ...(data.name && { name: data.name }),
       ...(data.duration !== undefined && { duration: data.duration }),
       ...(data.defaultPrice !== undefined && { defaultPrice: data.defaultPrice }),
+      // F19: null is meaningful here, so the guard is `!== undefined`, not a
+      // truthy check. Sending null clears the follow-up price.
+      ...(data.followUpPrice !== undefined && { followUpPrice: data.followUpPrice }),
       ...(data.taxApplicable !== undefined && { taxApplicable: data.taxApplicable }),
       ...(data.defaultMode !== undefined && { defaultMode: data.defaultMode }),
       ...(data.disciplineId && { disciplineId: data.disciplineId }),
@@ -163,18 +175,29 @@ export const updateService = async (
   })
 
   const cid = clinicId || service.clinicId
-  if (
-    data.defaultPrice !== undefined &&
-    String(service.defaultPrice) !== String(data.defaultPrice)
-  ) {
+
+  // Money audits compare numerically. The string comparison this replaced
+  // logged a price change whenever a body sent 100.00 against a stored
+  // Decimal(100), which is the same price written differently.
+  const priceAudits: Array<{
+    field: 'defaultPrice' | 'followUpPrice'
+    before: Prisma.Decimal | null
+    after: number | string | null | undefined
+  }> = [
+    { field: 'defaultPrice', before: service.defaultPrice, after: data.defaultPrice },
+    { field: 'followUpPrice', before: service.followUpPrice, after: data.followUpPrice },
+  ]
+  for (const audit of priceAudits) {
+    if (audit.after === undefined) continue
+    if (!priceChanged(audit.before, audit.after)) continue
     await auditService.logAudit({
       clinicId: cid,
       entityType: 'Service',
       entityId: id,
       action: 'UPDATE',
-      fieldChanged: 'defaultPrice',
-      oldValue: service.defaultPrice.toString(),
-      newValue: String(data.defaultPrice),
+      fieldChanged: audit.field,
+      oldValue: priceAuditValue(audit.before),
+      newValue: priceAuditValue(audit.after),
       performedById,
     })
   }

@@ -14,7 +14,9 @@ import { NOTIFICATIONS_QUERY_KEY } from '@/components/layout/NotificationBell'
 export function StartingSoonCard() {
   const { data } = useQuery({
     queryKey: NOTIFICATIONS_QUERY_KEY,
-    queryFn: getNotifications,
+    // Wrapped, not passed by reference: getNotifications takes an optional
+    // limit, and react-query would hand it the query context as that limit.
+    queryFn: () => getNotifications(),
     refetchInterval: 60_000,
     staleTime: 30_000,
   })

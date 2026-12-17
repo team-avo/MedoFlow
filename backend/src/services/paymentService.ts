@@ -8,6 +8,47 @@ import stripe from '../config/stripe'
 import { computeInvoiceFinancials, syncInvoiceStatusFromPayments } from './invoiceService'
 import * as commissionService from './commissionService'
 import * as patientCommerceService from './patientCommerceService'
+import { canTakePaymentNow, type PaymentBlock } from './schedulingCore'
+
+/**
+ * F11: why a payment cannot be taken, said to the person trying to take it.
+ * The two codes that existed before keep their meaning; 'expired_hold' keeps
+ * its wording too, because the booking flow shows it on a countdown.
+ */
+const PAYMENT_BLOCK_MESSAGES: Record<PaymentBlock, string> = {
+  invalid_state: 'This appointment is not awaiting payment',
+  expired_hold: 'Slot hold has expired',
+  nothing_to_pay: 'There is nothing to pay for this appointment',
+  invoice_partially_paid:
+    'This visit has been part paid already. Take the remainder at the desk or from the invoice',
+}
+
+const paymentBlockError = (code: PaymentBlock): ApiError => {
+  const err = new Error(PAYMENT_BLOCK_MESSAGES[code]) as ApiError
+  err.statusCode = 400
+  err.code = code
+  return err
+}
+
+/**
+ * F11: has an invoice for this visit already been part paid, usually in cash
+ * at the desk? recordInvoiceManualPayment only sets the appointment to PAID
+ * once the invoice is fully settled, so a part paid visit still reads as
+ * unpaid, and charging priceAtBooking again would take the money twice.
+ */
+export const isInvoicePartiallyPaid = async (appointmentId: string, clinicId: string) => {
+  const invoice = await prisma.invoice.findFirst({
+    where: { appointmentId, clinicId },
+    select: {
+      status: true,
+      totalAmount: true,
+      payments: { select: { amount: true, status: true, refundForPaymentId: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+  })
+  if (!invoice) return false
+  return computeInvoiceFinancials(invoice).financialStatus === 'PARTIALLY_PAID'
+}
 
 const getAmountToCharge = (appointment: {
   paymentRequirementType: PaymentRequirementType
@@ -57,22 +98,17 @@ export const ensurePaymentIntent = async (
     throw err
   }
 
-  if (appointment.status !== 'PENDING_PAYMENT') {
-    const err = new Error('Appointment is not pending payment') as ApiError
-    err.statusCode = 400
-    err.code = 'invalid_state'
-    throw err
-  }
-
-  if (
-    appointment.bookingHoldExpiresAt &&
-    appointment.bookingHoldExpiresAt.getTime() <= Date.now()
-  ) {
-    const err = new Error('Slot hold has expired') as ApiError
-    err.statusCode = 400
-    err.code = 'expired_hold'
-    throw err
-  }
+  const readiness = canTakePaymentNow(
+    {
+      status: appointment.status,
+      paymentStatus: appointment.paymentStatus,
+      amountToCharge: getAmountToCharge(appointment),
+      holdExpiresAt: appointment.bookingHoldExpiresAt,
+      invoicePartiallyPaid: await isInvoicePartiallyPaid(appointmentId, appointment.clinicId),
+    },
+    new Date()
+  )
+  if (!readiness.ok) throw paymentBlockError(readiness.code)
 
   const existing = await getPendingPayment(appointmentId, appointment.clinicId)
   if (existing?.stripeClientSecret) {
@@ -205,18 +241,24 @@ export const confirmPayment = async (
     throw err
   }
 
-  if (appointment.status !== 'PENDING_PAYMENT') {
-    const err = new Error('Appointment is not pending payment') as ApiError
-    err.statusCode = 400
-    throw err
-  }
-
+  // Widened with ensurePaymentIntent, and it must stay in step with it: the
+  // pay page calls this straight after Stripe reports success, so a guard that
+  // refused here would leave the money taken and the visit still unpaid
+  // wherever the webhook does not run.
   const now = new Date()
-  if (appointment.slotHeldUntil && appointment.slotHeldUntil < now) {
-    const err = new Error('Slot hold has expired') as ApiError
-    err.statusCode = 400
-    throw err
-  }
+  const confirmable = canTakePaymentNow(
+    {
+      status: appointment.status,
+      paymentStatus: appointment.paymentStatus,
+      amountToCharge: getAmountToCharge(appointment),
+      // confirmPayment has always read the booking hold from slotHeldUntil,
+      // which is set alongside bookingHoldExpiresAt on a held booking.
+      holdExpiresAt: appointment.slotHeldUntil,
+      invoicePartiallyPaid: await isInvoicePartiallyPaid(appointmentId, appointment.clinicId),
+    },
+    now
+  )
+  if (!confirmable.ok) throw paymentBlockError(confirmable.code)
 
   const amount = appointment.priceAtBooking
 

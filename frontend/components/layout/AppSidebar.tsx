@@ -91,6 +91,8 @@ const providerSections: SidebarSection[] = [
       { href: '/dashboard/provider/availability', label: 'My hours', icon: CalendarClock },
       // F1: the doctor's own form, texted before visits after the first.
       { href: '/dashboard/provider/intake-form', label: 'Intake form', icon: FileText },
+      // F19: their own rates, which only the owner could change before.
+      { href: '/dashboard/provider/services', label: 'My services and prices', icon: Tags },
       { href: '/dashboard/settings/integrations', label: 'Integrations', icon: Plug },
       { href: '/dashboard/settings', label: 'Security', icon: Settings },
     ],

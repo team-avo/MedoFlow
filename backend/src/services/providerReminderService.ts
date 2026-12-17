@@ -9,6 +9,7 @@
  * is ids and a time (the allow-list is tested).
  */
 import prisma from '../config/prisma'
+import { clinicScope } from '../config/tenantContext'
 import { sendProviderStartingSoonEmail } from './emailService'
 
 export const STARTING_SOON_KIND = 'APPOINTMENT_STARTING'
@@ -102,12 +103,31 @@ export async function sendStartingSoonReminders(now: Date = new Date()): Promise
   return created
 }
 
-export async function listMyNotifications(userId: string, clinicId: string) {
+/** The bell shows a handful; the list page asks for more. */
+export const NOTIFICATION_PAGE_DEFAULT = 20
+export const NOTIFICATION_PAGE_MAX = 100
+
+/**
+ * The signed-in user's own notifications.
+ *
+ * F11 put patients in here, so the scope comes from clinicScope() rather than
+ * from a clinicId the route had to prove. Staff get exactly what they got
+ * before, `{ clinicId: '<their clinic>' }`, because the route only ever passed
+ * req.user.clinicId. A patient gets `{ clinicId: { in: [...] } }` covering
+ * their home clinic and every clinic they are a member of, which is the right
+ * scope for someone who can be a patient at more than one. A patient with no
+ * clinic at all gets an empty list and fails closed, instead of the 403
+ * requireClinic used to throw at them.
+ *
+ * Every query is still pinned to userId, which is what makes these theirs.
+ */
+export async function listMyNotifications(userId: string, limit?: number) {
+  const take = Math.min(Math.max(limit ?? NOTIFICATION_PAGE_DEFAULT, 1), NOTIFICATION_PAGE_MAX)
   const [items, unread] = await Promise.all([
     prisma.notification.findMany({
-      where: { userId, clinicId },
+      where: { userId, ...clinicScope() },
       orderBy: { createdAt: 'desc' },
-      take: 20,
+      take,
       select: {
         id: true,
         kind: true,
@@ -119,14 +139,14 @@ export async function listMyNotifications(userId: string, clinicId: string) {
         createdAt: true,
       },
     }),
-    prisma.notification.count({ where: { userId, clinicId, readAt: null } }),
+    prisma.notification.count({ where: { userId, ...clinicScope(), readAt: null } }),
   ])
   return { notifications: items, unread }
 }
 
-export async function markRead(userId: string, clinicId: string, id?: string) {
+export async function markRead(userId: string, id?: string) {
   const res = await prisma.notification.updateMany({
-    where: { userId, clinicId, readAt: null, ...(id ? { id } : {}) },
+    where: { userId, ...clinicScope(), readAt: null, ...(id ? { id } : {}) },
     data: { readAt: new Date() },
   })
   return res.count

@@ -7,6 +7,7 @@ import * as fileService from '../services/fileService'
 import { purgeExpiredAuditLogs } from '../services/auditService'
 import { sendStartingSoonReminders } from '../services/providerReminderService'
 import { sendPreVisitIntakes } from '../services/preVisitIntakeService'
+import { sendDuePaymentLinks } from '../services/paymentLinkService'
 import { syncClinicGroups } from '../services/usageAnalytics/usageAnalytics'
 import { logError } from '../utils/errorLogger'
 import { withTenantBypass } from '../config/tenantContext'
@@ -75,6 +76,21 @@ export const startCronJobs = (): void => {
         if (sent > 0) process.stderr.write(`[Cron] Pre-visit forms sent: ${sent}.\n`)
       } catch (err) {
         logError(err, { job: 'pre-visit-intake' })
+      }
+    })
+  }, MINUTE_MS)
+
+  // F11: the payment link for a booked visit, for clinics that take payment
+  // before the visit and chose to send it a set number of hours ahead. A
+  // setInterval like every other time-based sweep here; the only queue in this
+  // codebase is for long audio work.
+  setInterval(() => {
+    void withTenantBypass('cron:payment-link', async () => {
+      try {
+        const sent = await sendDuePaymentLinks()
+        if (sent > 0) process.stderr.write(`[Cron] Payment links sent: ${sent}.\n`)
+      } catch (err) {
+        logError(err, { job: 'payment-link' })
       }
     })
   }, MINUTE_MS)

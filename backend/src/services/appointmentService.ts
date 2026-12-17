@@ -18,6 +18,7 @@ import * as waitlistService from './waitlistService'
 import * as packageUsageService from './packageUsageService'
 import * as membershipService from './membershipService'
 import * as slotHoldService from './slotHoldService'
+import { resolveVisitPrice } from './pricing'
 import * as availabilityService from './availabilityService'
 import {
   MIN_APPOINTMENT_DURATION_MINUTES,
@@ -559,7 +560,16 @@ export const createAppointment = async (
         )
       }
 
-      const standardPriceAtBooking = assignment.priceOverride ?? assignment.service.defaultPrice
+      // F19: the one place a visit's price is decided, and it reads F18's
+      // label rather than a flag of its own.
+      //
+      // Trusting data.visitType is safe because the controller already refuses
+      // it from a patient: `...(staffBooking && visitType ? { visitType } : {})`.
+      // Were that guard ever dropped, a patient booking online could call their
+      // first visit a follow-up and pay the follow-up price, so the two belong
+      // together.
+      const isFollowUp = data.visitType === 'FOLLOW_UP'
+      const standardPriceAtBooking = resolveVisitPrice(assignment, { followUp: isFollowUp })
 
       // Check for package usage
       let usingPackage = false
@@ -1591,7 +1601,10 @@ export const getAppointmentById = async (
       providerId?: string
     },
     include: {
-      clinic: { select: { id: true, name: true } },
+      // collectPaymentBeforeVisit is clinic policy, not PHI: the staff screen
+      // uses it to decide whether Remind patient is offered at all, and the
+      // patient's own page uses it to say why they were asked to pay (F11).
+      clinic: { select: { id: true, name: true, collectPaymentBeforeVisit: true } },
       location: { select: { id: true, name: true } },
       provider: {
         include: {
