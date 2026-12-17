@@ -73,6 +73,8 @@ Six, in the order they were found. Three were found by reading the code before w
 
 6. **A 500 on Remind patient, found by the integration suite.** `sendPaymentLink`'s notification upsert named only the unique key, so the tenant guard read a `where` with no `clinicId` and refused it. The cron never hit this because it runs inside `withTenantBypass`; a doctor pressing the button in a request context got a 500. Fixed in `bb08038`, with `clinicId` in the `where`, the same shape `ensureStripeCustomer` uses. This is the clearest argument for the integration tier: no unit test with Prisma mocked could have seen it.
 
+7. **A unit test was reaching a real database, and my own `.env` hid it.** `isInvoicePartiallyPaid` added a `prisma.invoice.findFirst` inside `ensurePaymentIntent`, and two tests in `criticalRemediation.test.ts` stub Prisma by monkey-patching only the methods they expect to be called. The new lookup was unstubbed, so with a `DATABASE_URL` present it silently connected and answered; CI has none, and failed with `Environment variable not found: DATABASE_URL`. Both tests now stub `invoice.findFirst`. Worth knowing about that file's style: an unstubbed Prisma call there does not fail loudly, it reaches for a connection, so the unit suite is only honest when it is run with no `.env` at all (§5).
+
 Also corrected, two things the plan had assumed wrongly:
 
 - **`confirmPayment` does not raise an invoice.** It links one that already exists. For a follow-up there is none, so the invoice comes from the Stripe webhook. There is now a test for that path, and §9 records what it means on a machine with no webhook.
@@ -302,10 +304,19 @@ INTEGRATION_ADMIN_DATABASE_URL=postgresql://postgres:postgres@localhost:55432/mf
 FRONTEND_URL=http://localhost:3000 pnpm run test:integration
 ```
 
-**One trap worth knowing.** A local `backend/.env` is read through dotenv by the test runner, and three of its values change what the suites assert: `BILLING_MODE`, `CLINIC_REVIEW_MODE` and `ONBOARDING_CONFIRM_NAME`. With a demo-shaped `.env`, 8 integration tests and 1 unit test fail in files this branch never touches. CI has no `.env`, so it does not see this. Run with the CI-like values to reproduce CI:
+**One trap worth knowing, and it cost a red CI run here.** A local `backend/.env` is read through dotenv by the test runner, and it changes the unit suite in two ways:
+
+- three of its values change what the suites assert (`BILLING_MODE`, `CLINIC_REVIEW_MODE`, `ONBOARDING_CONFIRM_NAME`): with a demo-shaped `.env`, 8 integration tests and 1 unit test fail in files this branch never touches;
+- `DATABASE_URL` lets an **unstubbed Prisma call in a unit test silently connect to a real database** instead of failing. That is how problem 7 in §2 passed locally and failed in CI.
+
+So the honest way to reproduce CI's unit run is with no `.env` present at all, not merely with the right values:
 
 ```bash
+mv .env .env.off
 BILLING_MODE=trial CLINIC_REVIEW_MODE=manual ONBOARDING_CONFIRM_NAME=on pnpm run test
+mv .env.off .env
+#   Test Files  58 passed (58)
+#        Tests  954 passed (954)
 ```
 
 ---
