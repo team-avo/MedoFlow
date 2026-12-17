@@ -10,10 +10,10 @@
  * location and a time from real availability, or press "Walk-in, now" for the
  * next free time today. A prepay service can be marked "collect at desk".
  */
-import React, { useMemo, useState } from 'react'
+import React, { useId, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
-import { Copy, UserPlus, Zap } from 'lucide-react'
+import { Copy, Globe, UserPlus, Zap } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -24,8 +24,16 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { AppCombobox, SlotPicker } from '@/components/ui-system'
-import { dateKeyInZone, formatSlotTime, isTodayKey } from '@/lib/timezone'
+import { AppCombobox, AppFormField, SlotPicker } from '@/components/ui-system'
+import {
+  dateKeyInZone,
+  displayTimeZoneAbbreviation,
+  formatSlotTime,
+  isTodayKey,
+  systemTimeZone,
+} from '@/lib/timezone'
+import { useDisplayTimeZone } from '@/contexts/DisplayTimeZoneContext'
+import { buildZoneOptions } from '@/lib/constants/timezones'
 import { getClinicPatients, contactLabel, type ClinicPatient } from '@/lib/patientApi'
 import {
   createClinicPatient,
@@ -43,6 +51,14 @@ import { useAppToast } from '@/hooks/useAppToast'
 import { getOnboardingForAppointment } from '@/lib/formsApi'
 import { OnboardingFillDialog, SendOnboardingButton } from '@/components/forms/OnboardingActions'
 import type { TimeSlot } from '@/lib/types/booking'
+
+/**
+ * F21: the message both contact fields show. The server's rule is a single
+ * `.refine` on clinicPatientCreateSchema whose message is attached to
+ * `email`, so a staff member filling in a phone and no email would have been
+ * told the email was wrong. Said once, on both.
+ */
+const CONTACT_REQUIRED = 'Enter an email or a phone number.'
 
 interface NewAppointmentDialogProps {
   open: boolean
@@ -67,12 +83,24 @@ export function NewAppointmentDialog({
   const [newName, setNewName] = useState('')
   const [newEmail, setNewEmail] = useState('')
   const [newPhone, setNewPhone] = useState('')
+  // F21: an error on a field nobody has touched yet is noise. These say "has
+  // been left", which is react-hook-form's onTouched in a form that does not
+  // use react-hook-form.
+  const [nameTouched, setNameTouched] = useState(false)
+  const [contactTouched, setContactTouched] = useState(false)
   const [sendInvite, setSendInvite] = useState(true)
   const [serviceId, setServiceId] = useState('')
   const [providerId, setProviderId] = useState(defaultProviderId ?? '')
   const [locationId, setLocationId] = useState('')
   const [date, setDate] = useState(() => dateKeyInZone())
   const [slot, setSlot] = useState<Pick<TimeSlot, 'start' | 'end' | 'locationId'> | null>(null)
+  // F20b: the zone this dialog reads its slots in. Local on purpose, and not
+  // the header's zone: changing that one remounts the page under the header
+  // (see contexts/DisplayTimeZoneContext), which would close this dialog over
+  // a half-filled booking. Null means the clinic's own zone, which is the
+  // default the ask names. It is a reading aid only: the slot instants sent
+  // to the API are untouched, so booking cannot change with it.
+  const [readingZone, setReadingZone] = useState<string | null>(null)
   const [source, setSource] = useState<StaffBookingSource>('WALK_IN')
   const [collectAtDesk, setCollectAtDesk] = useState(true)
   // CTO-31: in person or a video visit; starts from the service's default.
@@ -146,8 +174,9 @@ export function NewAppointmentDialog({
     [patients]
   )
 
-  const newPatientValid =
-    newName.trim().length >= 2 && (newEmail.trim().length > 0 || newPhone.trim().length > 0)
+  const nameValid = newName.trim().length >= 2
+  const contactValid = newEmail.trim().length > 0 || newPhone.trim().length > 0
+  const newPatientValid = nameValid && contactValid
   // The invite goes by email only, and the backend quietly skips it when there
   // is none -- so a ticked box with no email promised something that never
   // happened. The control now says what it will actually do.
@@ -155,6 +184,21 @@ export function NewAppointmentDialog({
   const willInvite = sendInvite && hasEmail
   const patientReady = patientMode === 'existing' ? !!patientId : newPatientValid
   const canSubmit = patientReady && !!effectiveProviderId && !!serviceId && !!slot && !submitting
+
+  // F20b: the clinic's own zone is the default, exactly as the header's
+  // switcher defaults, so the two agree until someone changes one of them.
+  const { clinicTimeZone } = useDisplayTimeZone()
+  const viewerZone = systemTimeZone()
+  const zoneOptions = useMemo(
+    () => buildZoneOptions(clinicTimeZone, viewerZone),
+    [clinicTimeZone, viewerZone]
+  )
+  // Undefined, not null, when the clinic has no zone: that is what the
+  // formatters take to mean "use the active display zone", which is the
+  // behaviour this dialog had before the picker existed.
+  const slotZone = readingZone ?? clinicTimeZone ?? undefined
+  const zoneAbbr = displayTimeZoneAbbreviation(new Date(), slotZone)
+  const zoneSelectId = useId()
 
   const reset = () => {
     setPatientMode('existing')
@@ -168,6 +212,7 @@ export function NewAppointmentDialog({
     setLocationId('')
     setDate(dateKeyInZone())
     setSlot(null)
+    setReadingZone(null)
     setSource('WALK_IN')
     setCollectAtDesk(true)
     setModeChoice(null)
@@ -407,27 +452,64 @@ export function NewAppointmentDialog({
                   emptyMessage="No patients match that search."
                 />
               ) : (
-                <div className="grid gap-2 sm:grid-cols-3">
-                  <Input
-                    aria-label="Patient name"
-                    placeholder="Full name"
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                  />
-                  <Input
-                    aria-label="Patient email"
-                    type="email"
-                    placeholder="Email"
-                    value={newEmail}
-                    onChange={(e) => setNewEmail(e.target.value)}
-                  />
-                  <Input
-                    aria-label="Patient phone"
-                    type="tel"
-                    placeholder="Phone"
-                    value={newPhone}
-                    onChange={(e) => setNewPhone(e.target.value)}
-                  />
+                /* F21: these three had aria-labels and placeholders, no
+                   visible labels, no required marking and nowhere to put an
+                   error, and the whole thing was gated by a dashed hint box
+                   instead. They are proper fields now, and they mirror the
+                   rule the server actually enforces: clinicPatientCreateSchema
+                   requires a name, and an email OR a phone. Marking phone
+                   required would be a lie; marking neither leaves a staff
+                   member guessing which of the two is missing, so the
+                   either/or is stated on both. */
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <AppFormField
+                    label="Full name"
+                    htmlFor="new-patient-name"
+                    required
+                    error={
+                      nameTouched && !nameValid ? 'Enter the patient\u2019s full name.' : undefined
+                    }
+                  >
+                    <Input
+                      id="new-patient-name"
+                      placeholder="Jane Doe"
+                      value={newName}
+                      onBlur={() => setNameTouched(true)}
+                      onChange={(e) => setNewName(e.target.value)}
+                    />
+                  </AppFormField>
+                  <AppFormField
+                    label="Email"
+                    htmlFor="new-patient-email"
+                    descriptionBelow
+                    description="Email or phone: at least one."
+                    error={contactTouched && !contactValid ? CONTACT_REQUIRED : undefined}
+                  >
+                    <Input
+                      id="new-patient-email"
+                      type="email"
+                      placeholder="jane@example.com"
+                      value={newEmail}
+                      onBlur={() => setContactTouched(true)}
+                      onChange={(e) => setNewEmail(e.target.value)}
+                    />
+                  </AppFormField>
+                  <AppFormField
+                    label="Phone"
+                    htmlFor="new-patient-phone"
+                    descriptionBelow
+                    description="Email or phone: at least one."
+                    error={contactTouched && !contactValid ? CONTACT_REQUIRED : undefined}
+                  >
+                    <Input
+                      id="new-patient-phone"
+                      type="tel"
+                      placeholder="(555) 010-0100"
+                      value={newPhone}
+                      onBlur={() => setContactTouched(true)}
+                      onChange={(e) => setNewPhone(e.target.value)}
+                    />
+                  </AppFormField>
                   <label className="flex items-center gap-2 text-xs text-slate-600 sm:col-span-3">
                     <input
                       type="checkbox"
@@ -450,7 +532,10 @@ export function NewAppointmentDialog({
               <p className="rounded-md border border-dashed border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
                 {patientMode === 'existing'
                   ? 'Choose a patient, then pick a service, clinician and time.'
-                  : 'Enter a name and an email or phone, then pick a service, clinician and time.'}
+                  : // F21: the fields now mark what they need and say what is
+                    // wrong, so this line is back to what it is for -- saying
+                    // what comes next.
+                    'Then pick a service, clinician and time.'}
               </p>
             )}
             {/* Always mounted and disabled until a patient is chosen, rather
@@ -554,16 +639,58 @@ export function NewAppointmentDialog({
                 </div>
 
                 <fieldset className="space-y-1.5">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <legend className="text-sm font-medium">Time</legend>
-                    <button
-                      type="button"
-                      onClick={() => void pickWalkInNow()}
-                      disabled={!service || !effectiveProviderId}
-                      className="inline-flex items-center gap-1 rounded-full bg-brand px-3 py-1 text-xs font-semibold text-brand-foreground disabled:opacity-50"
-                    >
-                      <Zap className="h-3.5 w-3.5" /> Walk-in, now
-                    </button>
+                    <div className="flex items-center gap-2">
+                      {/* F20b: which zone these times are in, and a way to read
+                          them in another. The dialog needs its own, because it
+                          covers the header where the app-wide one lives: this
+                          is the moment a receptionist is choosing between 12:00
+                          and 4:30, and nothing here said in whose hours. */}
+                      <label htmlFor={zoneSelectId} className="sr-only">
+                        Show times in
+                      </label>
+                      <div className="flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1">
+                        <Globe className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                        <select
+                          id={zoneSelectId}
+                          value={slotZone ?? ''}
+                          onChange={(e) => {
+                            // Picking the clinic's own zone clears the choice
+                            // rather than pinning the same value, so the label
+                            // reads as clinic time rather than a coincidence.
+                            const next = e.target.value
+                            setReadingZone(next === clinicTimeZone ? null : next)
+                          }}
+                          className="max-w-[11rem] cursor-pointer truncate border-0 bg-transparent py-0 pl-0 pr-5 text-xs font-bold text-slate-600 outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                        >
+                          {zoneOptions.map((o) => (
+                            <option key={o.value} value={o.value}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                        <span
+                          className={
+                            readingZone && readingZone !== clinicTimeZone
+                              ? 'rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-black uppercase text-amber-700'
+                              : 'text-[10px] font-black uppercase tracking-wide text-slate-400'
+                          }
+                        >
+                          {readingZone && readingZone !== clinicTimeZone
+                            ? 'Not clinic time'
+                            : zoneAbbr}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void pickWalkInNow()}
+                        disabled={!service || !effectiveProviderId}
+                        className="inline-flex items-center gap-1 rounded-full bg-brand px-3 py-1 text-xs font-semibold text-brand-foreground disabled:opacity-50"
+                      >
+                        <Zap className="h-3.5 w-3.5" /> Walk-in, now
+                      </button>
+                    </div>
                   </div>
                   {!serviceId || !effectiveProviderId ? (
                     <p className="text-sm text-slate-600">
@@ -595,11 +722,12 @@ export function NewAppointmentDialog({
                       onSelect={setSlot}
                       columns={4}
                       maxHeight="min(38vh, 300px)"
+                      timeZone={slotZone}
                     />
                   )}
                   {slot && (
                     <p className="text-xs text-slate-600" data-testid="chosen-time">
-                      Booking {formatSlotTime(slot.start, date)}
+                      Booking {formatSlotTime(slot.start, date, slotZone)} ({zoneAbbr})
                     </p>
                   )}
                 </fieldset>

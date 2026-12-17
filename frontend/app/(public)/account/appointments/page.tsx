@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '@/contexts/AuthContext'
 import { getMyAppointments, type PatientAppointment } from '@/lib/patientApi'
 import { StatusBadge } from '@/components/common/StatusBadge'
+import { VisitMarkers } from '@/components/appointments/FollowUpBadge'
 import { useBookingModal } from '@/components/booking/BookingModal'
 import {
   AppPageHeader,
@@ -72,7 +73,14 @@ export default function AccountAppointmentsPage() {
               key: 'service',
               header: 'Service',
               render: (apt: PatientAppointment) => (
-                <span className="font-semibold text-slate-900">{apt.service.name}</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-slate-900">{apt.service.name}</span>
+                  {/* F10, decision 4: a patient sees that a visit is a
+                      follow-up, and nothing more. The badge does not link
+                      here either way -- the originating visit is reached
+                      through the summary modal, which is a staff screen. */}
+                  <VisitMarkers appointment={apt} />
+                </div>
               ),
             },
             {

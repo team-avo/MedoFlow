@@ -356,6 +356,10 @@ export async function bookProposal(
         patientId: proposal.patientId,
         startTime: proposal.proposedStart,
         endTime: proposal.proposedEnd,
+        // F18/F10: this is what a follow-up is. Until now the only thing
+        // distinguishing it from any other doctor booking was
+        // bookingSource: 'PROVIDER', which every staff booking carries.
+        visitType: 'FOLLOW_UP',
       },
       clinicId,
       {
@@ -366,6 +370,9 @@ export async function bookProposal(
         bookingSource: 'PROVIDER',
         staffBooking: true,
         collectAtDesk: true,
+        // The visit it came out of. `visit` above was looked up scoped to
+        // this clinic, so the link cannot cross a tenant boundary.
+        followUpForId: proposal.appointmentId,
       }
     )
     const appointment = booked.appointment

@@ -175,6 +175,9 @@ describe('B8.1 pages: tenant-scoped, audited, role-gated', () => {
   it('refuses reserved slugs, duplicates and invalid sections', async () => {
     const bad = [
       { slug: 'dashboard', title: 'x' },
+      // Reserved on 2026-12-17 so a clinic page cannot shadow the patient
+      // terms, which a patient reaches on this very host.
+      { slug: 'patient', title: 'x' },
       { slug: 'about-team', title: 'dup' },
       { slug: 'Bad Slug', title: 'x' },
       {
@@ -200,7 +203,7 @@ describe('B8.1 pages: tenant-scoped, audited, role-gated', () => {
     const codes = []
     for (const body of bad)
       codes.push((await api(server.url, '/site/pages', { token: t.aAdmin, body })).status)
-    expect(codes).toEqual([422, 409, 422, 422, 422])
+    expect(codes).toEqual([422, 422, 409, 422, 422, 422])
   })
 
   it('the home page cannot be deleted; a standard page can (audited)', async () => {

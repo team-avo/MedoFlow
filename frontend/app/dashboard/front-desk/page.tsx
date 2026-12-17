@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import React, { useState } from 'react'
+import { FollowUpBadge } from '@/components/appointments/FollowUpBadge'
 import Link from 'next/link'
 import { useAuth } from '@/contexts/AuthContext'
 import { getInvoices } from '@/lib/invoiceApi'
@@ -165,8 +166,10 @@ function FrontDeskDashboardContent() {
                         mobilePrimary: true,
                         render: (apt) => (
                           <div>
-                            <div className="font-bold text-slate-900">
+                            <div className="flex items-center gap-1.5 font-bold text-slate-900">
                               {apt.patient?.name ?? 'Not set'}
+                              {/* F10. */}
+                              <FollowUpBadge appointment={apt} />
                             </div>
                             <div className="text-xs text-slate-500">
                               {contactLabel(apt.patient?.email)}

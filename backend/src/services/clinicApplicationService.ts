@@ -21,6 +21,7 @@ import {
   type NpiVerdict,
 } from './npiRegistryService'
 import { syncOwnerProvider } from './ownerProviderService'
+import { syncClinicTimeZoneToLaunchLocation } from './clinicService'
 import type { ClinicVerificationStatus, Prisma } from '@prisma/client'
 import prisma from '../config/prisma'
 import {
@@ -359,6 +360,10 @@ export async function savePracticeDetails(
   } else {
     await prisma.location.create({ data: { clinicId, name: 'Main Location', ...locationData } })
   }
+  // F20: and the clinic's display zone follows it, unless the clinic has been
+  // deliberately set to another zone. This is the form an owner actually
+  // fills in, so it is the one that has to move the times staff see.
+  await syncClinicTimeZoneToLaunchLocation(clinicId, location?.timezone ?? null, input.timezone)
 
   await logAudit({
     clinicId,

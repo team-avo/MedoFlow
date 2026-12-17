@@ -18,6 +18,7 @@ import {
   Activity,
   History,
   AlertCircle,
+  Sparkles,
 } from 'lucide-react'
 import { formatDateTime } from '@/lib/timezone'
 import { canOpenConsultation, consultationClosedReason } from '@/lib/consultationAccess'
@@ -63,7 +64,9 @@ import {
 import { AddServiceDialog } from '@/components/invoice/AddServiceDialog'
 import { IntakeFormsSection } from '@/components/intake/IntakeFormsSection'
 import { PatientRecordSheet } from '@/components/patient/PatientRecordSheet'
+import { PatientSummaryModal } from '@/components/patient/PatientSummaryModal'
 import { EntitlementsBadge } from '@/components/patient/EntitlementsBadge'
+import { VisitMarkers } from '@/components/appointments/FollowUpBadge'
 import { ManualNoteModal } from '@/components/visit/ManualNoteModal'
 import { Skeleton } from '@/components/ui/skeleton'
 import { getOnboardingForAppointment, getPatientForms } from '@/lib/formsApi'
@@ -88,6 +91,7 @@ export default function ProviderAppointmentDetailPage() {
 
   const [addServiceOpen, setAddServiceOpen] = useState(false)
   const [recordSheetOpen, setRecordSheetOpen] = useState(false)
+  const [summaryOpen, setSummaryOpen] = useState(false)
   const [prescriptionOpen, setPrescriptionOpen] = useState(false)
   const [manualNoteOpen, setManualNoteOpen] = useState(false)
 
@@ -232,6 +236,25 @@ export default function ProviderAppointmentDetailPage() {
                     Consultation closed
                   </AppButton>
                 )}
+                {/*
+                  F12: the patient summary sits beside the full record, not
+                  inside it. The record is every note; this is the one
+                  paragraph above them plus a labelled route to any visit,
+                  which is what replaces F10's link to the originating visit.
+                  Shown only to someone the endpoint will actually serve: it
+                  requires an active provider row in the clinic.
+                */}
+                {isProvider && (
+                  <AppButton
+                    onClick={() => setSummaryOpen(true)}
+                    variant="outline"
+                    size="sm"
+                    className="rounded-full border-white/25 bg-white/5 text-white hover:bg-white/15"
+                  >
+                    <Sparkles className="mr-2 h-4 w-4" />
+                    Patient Summary
+                  </AppButton>
+                )}
                 <AppButton
                   onClick={() => setRecordSheetOpen(true)}
                   size="sm"
@@ -252,6 +275,10 @@ export default function ProviderAppointmentDetailPage() {
                 <div className="flex flex-wrap items-center gap-3">
                   <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{patientName}</h1>
                   <StatusBadge status={appointment.status} variant="appointment" />
+                  {/* F18/F10, beside the status: on a dark hero both badges
+                      need the onDark treatment EntitlementsBadge already
+                      uses, or they read as disabled. */}
+                  <VisitMarkers appointment={appointment} onDark />
                   {/* F6 (H11): entitlements live beside the name, not in a rail panel. */}
                   <EntitlementsBadge entitlements={entitlements} onDark />
                 </div>
@@ -596,6 +623,13 @@ export default function ProviderAppointmentDetailPage() {
         clinicId={appointment.clinicId}
         open={recordSheetOpen}
         onOpenChange={setRecordSheetOpen}
+      />
+
+      <PatientSummaryModal
+        patientId={appointment.patientId}
+        patientName={patientName}
+        open={summaryOpen}
+        onOpenChange={setSummaryOpen}
       />
 
       <ManualNoteModal

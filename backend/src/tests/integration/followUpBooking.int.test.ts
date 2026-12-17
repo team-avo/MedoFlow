@@ -10,6 +10,8 @@
  *  - approving with the confirmation books it, and the slot is then gone;
  *  - approving WITHOUT the confirmation books nothing;
  *  - removing the line gives the slot back;
+ *  - the booked appointment is labelled FOLLOW_UP and points at the visit it
+ *    came out of (F18/F10);
  *  - a booking that fails leaves the note approved and the proposal retryable;
  *  - the message to the patient carries clinic, time and link only.
  */
@@ -210,7 +212,7 @@ describe('the proposal the scribe produces', () => {
 
 describe('approving the note', () => {
   it('books the follow-up, tells the patient, and the slot is gone', async () => {
-    const { sessionId } = await draftedSession()
+    const { sessionId, appointmentId: originId } = await draftedSession()
     const proposal = await proposalFor(sessionId)
 
     const res = await approve(sessionId, {
@@ -231,6 +233,13 @@ describe('approving the note', () => {
     expect(booked.startTime.getTime()).toBe(proposal.proposedStart.getTime())
     expect(booked.patientId).toBe(fx.users.patient.id)
     expect(booked.providerId).toBe(fx.providerId)
+
+    // F18/F10: it says what it is, and which visit it came out of. Before
+    // this the only trace was bookingSource: 'PROVIDER', which every staff
+    // booking carries, so nothing downstream could tell a follow-up apart
+    // from any other appointment a doctor made.
+    expect(booked.visitType).toBe('FOLLOW_UP')
+    expect(booked.followUpForId).toBe(originId)
 
     // The slot is taken by the appointment now, not by a hold.
     expect(await slotOffered(proposal.proposedStart)).toBe(false)

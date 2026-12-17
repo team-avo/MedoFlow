@@ -28,6 +28,7 @@ import {
   PenSquare,
   Building2,
   Plug,
+  CalendarClock,
 } from 'lucide-react'
 import { BrandLogo } from '@/components/common/BrandLogo'
 
@@ -84,6 +85,10 @@ const providerSections: SidebarSection[] = [
   {
     title: 'Settings',
     items: [
+      // F16: the doctor's own hours. Until now setting them meant asking an
+      // admin, because every availability route took a provider id and was
+      // closed to the PROVIDER role.
+      { href: '/dashboard/provider/availability', label: 'My hours', icon: CalendarClock },
       // F1: the doctor's own form, texted before visits after the first.
       { href: '/dashboard/provider/intake-form', label: 'Intake form', icon: FileText },
       { href: '/dashboard/settings/integrations', label: 'Integrations', icon: Plug },

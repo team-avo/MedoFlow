@@ -27,6 +27,10 @@ export interface UserTenantSummary {
 export interface UserClinicSummary {
   id: string
   name: string
+  /** F20: the zone staff screens read this clinic's day in. Null when unset. */
+  timezone?: string | null
+  /** F20: the launch location, as the fallback zone when the clinic has none. */
+  locations?: { timezone: string }[]
   tenant: UserTenantSummary
   /** Which application steps are done; null before the practice details are saved. */
   clinicProfile?: {

@@ -56,6 +56,7 @@ export function OnboardingFillDialog({
           patientId={patientId}
           className="w-full border-0 shadow-none"
           submitLabel="Save the patient's answers"
+          showTermsAgreement
           onSubmit={(responses) => submitOnboardingForPatient(patientId, responses)}
           onComplete={() => {
             onOpenChange(false)

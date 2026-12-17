@@ -113,8 +113,8 @@ test('the owner books a new walk-in patient now, collecting at the desk', async 
   const dialog = page.getByRole('dialog')
 
   await dialog.getByRole('button', { name: 'Add new patient' }).click()
-  await dialog.getByLabel('Patient name').fill('Wanda Walkin')
-  await dialog.getByLabel('Patient email').fill('wanda@example.test')
+  await dialog.getByLabel('Full name').fill('Wanda Walkin')
+  await dialog.getByLabel('Email', { exact: true }).fill('wanda@example.test')
   await dialog.getByLabel('Service').selectOption('svc-1')
   await dialog.getByLabel('Clinician').selectOption('prov-1')
   await dialog.getByRole('button', { name: 'Walk-in, now' }).click()
@@ -157,6 +157,45 @@ test('a phone booking for an existing patient; a taken time shows a clear messag
   await dialog.getByRole('button', { name: 'Book appointment' }).click()
   await expect(dialog.getByRole('alert')).toBeVisible()
   expect(calls.booked[0]!.body).toMatchObject({ patientId: 'pat-1', bookingSource: 'PHONE' })
+})
+
+/**
+ * F20b: the dialog reads its slots in a zone of its own.
+ *
+ * The regression this guards is not the conversion, which slotPicker.test.tsx
+ * covers, but the dialog surviving it. The app-wide switcher in the header
+ * remounts the page under it, so wiring this control to that one would throw
+ * away a half-filled booking the first time anyone used it.
+ */
+test('the time zone picker converts the slots and keeps the booking in progress', async ({
+  page,
+}) => {
+  await installMockApi(page, { role: 'FRONT_DESK', signedIn: true })
+  await mockBooking(page)
+  await page.goto('/dashboard/appointments')
+  await page.getByRole('button', { name: 'New appointment' }).click()
+  const dialog = page.getByRole('dialog')
+  await pickFromCombobox(dialog, 'Patient', /Existing Patient/)
+  await dialog.getByLabel('Service').selectOption('svc-1')
+  await dialog.getByLabel('Clinician').selectOption('prov-1')
+
+  const slot = dialog.getByTestId('slot-option').first()
+  await expect(slot).toBeVisible()
+  const before = (await slot.innerText()).trim()
+
+  // Two far-apart zones, so whichever one the runner sits in, at least one of
+  // them must print a different clock time than the other.
+  await dialog.getByLabel('Show times in').selectOption('Pacific/Honolulu')
+  const honolulu = (await dialog.getByTestId('slot-option').first().innerText()).trim()
+  await dialog.getByLabel('Show times in').selectOption('America/New_York')
+  const newYork = (await dialog.getByTestId('slot-option').first().innerText()).trim()
+  expect(honolulu).not.toEqual(newYork)
+  expect([honolulu, newYork]).toContain(before === honolulu ? honolulu : newYork)
+
+  // The dialog is still open and still holds everything already chosen.
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByLabel('Service')).toHaveValue('svc-1')
+  await expect(dialog.getByLabel('Clinician')).toHaveValue('prov-1')
 })
 
 test('providers do not get a New appointment button', async ({ page }) => {

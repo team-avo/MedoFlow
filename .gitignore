@@ -47,3 +47,9 @@ arh-agent-docs/
 
 # OpenNext / Cloudflare build output
 .open-next/
+
+/backend/scripts/seed-demo-clinic.ts
+
+
+## Media files / screenshots
+*.mp4

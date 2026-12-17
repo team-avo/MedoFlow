@@ -29,6 +29,11 @@ export const PATIENT_PATHS = [
   '/consultation',
   '/intake',
   '/set-password',
+  // The patient terms, linked from the onboarding form. Without this the
+  // path falls through to the clinic-site rewrite below and the patient gets
+  // the clinic's own 404, which is the one case that matters: they reach the
+  // form on the clinic's domain, so the link is on that host too.
+  '/patient',
   // First-builder URLs (/clinic/<id>/…): they redirect to the new routes.
   '/clinic',
 ]

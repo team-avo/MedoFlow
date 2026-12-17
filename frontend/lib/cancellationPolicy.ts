@@ -61,3 +61,29 @@ export function describeCancellationPolicy(
   }
   return `Free cancellation until ${formatDate(terms.freeUntil)}. After that, a ${terms.feeText} fee applies.`
 }
+
+/**
+ * F17: which visits a list may offer to cancel. A visit that has started, or
+ * that was already cancelled or rescheduled, is history: the server refuses
+ * to cancel it, so offering it in the interface would be a lie.
+ *
+ * COMPLETED and NO_SHOW are absent deliberately. Both describe a visit that
+ * happened; "cancelling" one is a records correction, not a cancellation, and
+ * there is no path for it here.
+ */
+const CANCELLABLE_STATUSES = new Set([
+  'DRAFT',
+  'PENDING_PROVIDER_APPROVAL',
+  'PENDING_PAYMENT',
+  'CONFIRMED',
+])
+
+export function isCancellable(
+  appointment: { status: string; startTime: string },
+  now: Date = new Date()
+): boolean {
+  return (
+    CANCELLABLE_STATUSES.has(appointment.status) &&
+    new Date(appointment.startTime).getTime() > now.getTime()
+  )
+}

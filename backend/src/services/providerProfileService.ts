@@ -14,6 +14,26 @@ export interface ProviderProfileUpdate {
   scribeIncludeCoding?: boolean
 }
 
+/**
+ * F16: the provider row belonging to the signed-in user, for the `/me/*`
+ * routes. `req.user` carries no providerId, so this lookup is the only way to
+ * answer "is this me" -- and doing it server-side is the point: a doctor
+ * editing their own hours never names a provider id, so there is no id for
+ * them to swap for a colleague's.
+ */
+export async function requireMyProviderId(userId: string): Promise<string> {
+  const provider = await prisma.provider.findFirst({
+    where: { userId, ...clinicScope() },
+    select: { id: true },
+  })
+  if (!provider) {
+    const err = new Error('You do not have a provider record on this clinic') as ApiError
+    err.statusCode = 404
+    throw err
+  }
+  return provider.id
+}
+
 async function getProviderForUser(userId: string) {
   const provider = await prisma.provider.findFirst({
     where: { userId, ...clinicScope() },

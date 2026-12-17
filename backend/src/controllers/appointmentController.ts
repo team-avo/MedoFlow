@@ -104,6 +104,7 @@ export const create = asyncHandler(
       collectAtDesk,
       allowPastStart,
       allowOutsideHours,
+      visitType,
       ...rest
     } = body as CreateAppointmentBody
     const resolvedPatientId = resolveBookingPatientId(req, patientId)
@@ -112,7 +113,15 @@ export const create = asyncHandler(
     // from another clinic is "not found", never silently enrolled here.
     if (staffBooking) await assertClinicPatient(clinicId, resolvedPatientId)
     const result = await appointmentService.createAppointment(
-      { ...rest, patientId: resolvedPatientId },
+      {
+        ...rest,
+        patientId: resolvedPatientId,
+        // F18: staff label the visit; a patient booking online does not get
+        // to call their own appointment a procedure or a follow-up, so their
+        // value is ignored rather than refused, as with the two overrides
+        // below. An unlabelled booking is a consultation.
+        ...(staffBooking && visitType ? { visitType } : {}),
+      },
       clinicId,
       {
         performedById: req.user!.id,

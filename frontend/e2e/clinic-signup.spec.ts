@@ -85,7 +85,10 @@ test('landing → pricing → plan → sign up → signed in, on to onboarding',
   const calls = await mockTenants(page)
 
   await page.goto('/')
-  await page.getByRole('link', { name: 'Start free trial' }).first().click()
+  // Scoped to the header: the footer carries a second "Start free trial"
+  // pointing at /get-started, and `.first()` picked that one whenever the
+  // nav had not finished its auth check, which flaked under a full run.
+  await page.getByRole('banner').getByRole('link', { name: 'Start free trial' }).click()
   await expect(page).toHaveURL(/\/pricing$/)
   await expect(page.getByTestId('plan-cards')).toContainText('Growth')
   await expect(page.getByRole('link', { name: 'Contact sales' })).toHaveAttribute(

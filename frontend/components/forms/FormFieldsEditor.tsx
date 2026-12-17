@@ -9,6 +9,11 @@
  * question). They can't be removed or retyped, and they always sort last, but
  * F9 makes their wording the clinic's to edit: the question and both answer
  * labels. The API enforces the same split.
+ *
+ * Every other row is a question. F9 also added a read-only "Information /
+ * terms" type here; that was withdrawn on 2026-12-17, because the patient
+ * terms are the same for every clinic and now live on one page the onboarding
+ * form links to.
  */
 import React, { useState } from 'react'
 import { GripVertical, Plus, ShieldCheck, Trash2 } from 'lucide-react'
@@ -35,7 +40,6 @@ const FIELD_TYPES = [
   { value: 'number', label: 'Number' },
   { value: 'checkbox', label: 'Checkbox' },
   { value: 'select', label: 'Dropdown' },
-  { value: 'terms', label: 'Information / terms (no answer)' },
 ] as const
 
 type FieldType = FormFieldDefinition['type']
@@ -87,9 +91,7 @@ export function FieldRow({
         <div className="flex-1 space-y-3">
           <div className="flex flex-wrap gap-3">
             <div className="flex-1 min-w-[180px]">
-              <label className="block text-xs font-medium text-slate-600 mb-1">
-                {field.type === 'terms' ? 'Heading' : 'Field label'}
-              </label>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Field label</label>
               <AppInput
                 value={field.label}
                 onChange={(e) => onChange({ ...field, label: e.target.value })}
@@ -105,14 +107,6 @@ export function FieldRow({
                     ...field,
                     type: val as FieldType,
                     options: val === 'select' ? [] : undefined,
-                    // F9: a terms block takes no answer and everything else
-                    // takes no body text, so a type change must not carry
-                    // either across. The schema would refuse the save, with a
-                    // message pointing at a field the editor no longer shows.
-                    content: val === 'terms' ? (field.content ?? '') : undefined,
-                    required: val === 'terms' ? undefined : field.required,
-                    placeholder: val === 'terms' ? undefined : field.placeholder,
-                    followUp: val === 'terms' ? undefined : field.followUp,
                   })
                 }
               >
@@ -128,42 +122,17 @@ export function FieldRow({
                 </SelectContent>
               </Select>
             </div>
-            {field.type !== 'terms' && (
-              <div className="flex items-end pb-1">
-                <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
-                  <Checkbox
-                    checked={field.required ?? false}
-                    onCheckedChange={(checked) =>
-                      onChange({ ...field, required: checked === true })
-                    }
-                  />
-                  Required
-                </label>
-              </div>
-            )}
-          </div>
-          {field.type === 'terms' && (
-            <div>
-              <label
-                className="block text-xs font-medium text-slate-600 mb-1"
-                htmlFor={`content-${field.id}`}
-              >
-                Text the patient reads
+            <div className="flex items-end pb-1">
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+                <Checkbox
+                  checked={field.required ?? false}
+                  onCheckedChange={(checked) => onChange({ ...field, required: checked === true })}
+                />
+                Required
               </label>
-              <textarea
-                id={`content-${field.id}`}
-                rows={6}
-                value={field.content ?? ''}
-                onChange={(e) => onChange({ ...field, content: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
-                placeholder="The notice, terms or explanation this form shows the patient."
-              />
-              <p className="mt-1 text-right text-[11px] text-slate-400">
-                {(field.content ?? '').length} / {LIMITS.fieldContentMax}
-              </p>
             </div>
-          )}
-          {field.type !== 'checkbox' && field.type !== 'terms' && (
+          </div>
+          {field.type !== 'checkbox' && (
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Placeholder</label>
               <AppInput
@@ -349,8 +318,8 @@ function ConsentFieldRow({
             to.
           </p>
           <p className="text-xs italic text-slate-400">
-            Writing a long consent notice? Put it in an Information / terms block above this
-            question.
+            The patient terms and conditions are the same for every clinic and are not edited here.
+            The onboarding form links to them above its submit button.
           </p>
         </div>
       </div>

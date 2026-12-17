@@ -634,6 +634,43 @@ export const approveDraft = async (
       )
     : null
 
+  // F12: the patient's rolling summary now has one more approved visit in it,
+  // so it is rebuilt. Queued, never awaited inline: an approval must not wait
+  // on a model, and must never fail because one was unavailable. A queue
+  // outage leaves the previous summary in place, which is stale but true as
+  // of the visits it names, and the next approval rebuilds it.
+  //
+  // The `add` call is deliberately not awaited. BullMQ's connection sets no
+  // maxRetriesPerRequest, so with Redis unreachable a queued command waits
+  // rather than failing, and awaiting it here would hold the approval open
+  // for as long as the outage lasts. The module import IS awaited, which
+  // costs nothing after the first call and touches no socket, so the job is
+  // handed to the queue before approveDraft returns even though its
+  // acknowledgement is not waited for.
+  try {
+    const { aiScribeQueue } = await import('../queues/aiScribeQueue')
+    void Promise.resolve(
+      aiScribeQueue.add('patient-summary', {
+        kind: 'patient-summary',
+        sessionId,
+        clinicId,
+        patientId: session.visitRecord.patientId,
+        performedById,
+      })
+    ).catch((err: unknown) => {
+      // A code only: the message from a queue client can carry a host.
+      console.warn(
+        '[ai-scribe] patient summary not queued:',
+        (err as { code?: string })?.code ?? 'queue_unavailable'
+      )
+    })
+  } catch (err) {
+    console.warn(
+      '[ai-scribe] patient summary not queued:',
+      (err as { code?: string })?.code ?? 'queue_unavailable'
+    )
+  }
+
   // CTO-32/33: the patient gets the checkout link for what went into the cart.
   const cartLink = rxResult
     ? await checkoutLinkService

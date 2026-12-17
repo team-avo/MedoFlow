@@ -65,6 +65,17 @@ export const clinicUpdateSchema = {
       email: emailSchema.optional(),
       /** F1: lock the consultation room until the patient's onboarding form is done. */
       requireOnboardingForm: z.boolean().optional(),
+      /**
+       * F20: the zone staff screens read the clinic's day in. Validated the
+       * same way locationPatchSchema validates its own, so a typo cannot make
+       * every printed time fall back silently.
+       */
+      timezone: z
+        .string()
+        .trim()
+        .min(1, 'Timezone is required')
+        .refine((tz) => IANAZone.isValidZone(tz), 'Choose a timezone')
+        .optional(),
     })
     .refine((value) => Object.keys(value).length > 0, {
       message: 'At least one field must be provided',
@@ -262,4 +273,88 @@ export const frontDeskProvisionSchema = {
     name: z.string().trim().min(1, 'Name is required'),
     email: emailSchema,
   }),
+}
+
+// ── F16: a doctor sets their own hours ──────────────────────────────────────
+// These four routes carried NO validation at all until F16; the controllers
+// hand-rolled a required-field check and then passed `Number(weekday)` and
+// `String(startTime)` straight through, so a weekday of 11, a startTime of
+// "25:99" or a date of "not-a-date" all reached the database. The service's
+// `assertValidAvailabilityWindow` catches an inverted or too-short window, but
+// only after the strings have already been accepted as times.
+
+/** "HH:MM", 24-hour, which is how ProviderAvailability stores a time. */
+const clockTimeSchema = z
+  .string()
+  .trim()
+  .regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/, 'Enter a time as HH:MM')
+
+/** 0 = Sunday, matching `getDateWindow`'s `start.weekday % 7`. */
+const weekdaySchema = z
+  .number()
+  .int('Choose a day of the week')
+  .min(0, 'Choose a day of the week')
+  .max(6, 'Choose a day of the week')
+
+/** A calendar date with no time, as the time-off picker sends it. */
+const dateOnlySchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date as YYYY-MM-DD')
+
+const availabilityBody = z.object({
+  weekday: weekdaySchema,
+  startTime: clockTimeSchema,
+  endTime: clockTimeSchema,
+  locationId: cuidSchema.nullable().optional(),
+})
+
+export const availabilityCreateSchema = {
+  params: z.object({ id: cuidSchema }),
+  body: availabilityBody,
+}
+
+export const availabilityPreviewSchema = {
+  params: z.object({ id: cuidSchema }),
+  body: availabilityBody.omit({ locationId: true }),
+}
+
+export const availabilityUpdateSchema = {
+  params: z.object({ id: cuidSchema, availabilityId: cuidSchema }),
+  body: availabilityBody.partial().extend({
+    // The client sends this after the impact preview comes back non-empty.
+    force: z.boolean().optional(),
+  }),
+}
+
+export const availabilityDeleteSchema = {
+  params: z.object({ id: cuidSchema, availabilityId: cuidSchema }),
+  body: z.object({ force: z.boolean().optional() }).optional(),
+}
+
+export const unavailabilityCreateSchema = {
+  params: z.object({ id: cuidSchema }),
+  body: z
+    .object({
+      date: dateOnlySchema,
+      startTime: clockTimeSchema.optional(),
+      endTime: clockTimeSchema.optional(),
+      reason: z.string().trim().max(200, 'Keep the reason short').optional(),
+    })
+    // Both or neither: one half of a window is a block this code cannot read.
+    // `unavailabilityToInterval` treats a missing startTime as midnight and a
+    // missing endTime as the end of the day, so "13:00 to <nothing>" silently
+    // becomes "13:00 to 23:59" rather than the afternoon the doctor meant.
+    .refine((v) => (v.startTime === undefined) === (v.endTime === undefined), {
+      message: 'Give both a start and an end time, or neither for the whole day',
+      path: ['endTime'],
+    })
+    .refine((v) => !v.startTime || !v.endTime || v.startTime < v.endTime, {
+      message: 'The end time must be after the start time',
+      path: ['endTime'],
+    }),
+}
+
+export const unavailabilityDeleteSchema = {
+  params: z.object({ id: cuidSchema, unavailabilityId: cuidSchema }),
 }

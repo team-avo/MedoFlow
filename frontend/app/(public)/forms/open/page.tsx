@@ -319,6 +319,7 @@ function FormLink() {
         <DynamicFormRenderer
           template={form.template}
           patientId={user!.id}
+          showTermsAgreement={form.kind === 'ONBOARDING'}
           onSubmit={(responses) => submitFormLink(token, responses)}
           onComplete={() => setStage({ name: 'done', clinicName: form.clinicName })}
         />

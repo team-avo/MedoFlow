@@ -71,6 +71,14 @@ export const appointmentCreateSchema = {
     aiScribeConsent: z.boolean().optional(),
     /** CTO-31: in person or a video visit; defaults to the service's. */
     mode: z.enum(['IN_PERSON', 'VIRTUAL']).optional(),
+    /**
+     * F18: what kind of visit this is. Defaults to CONSULTATION in the
+     * service. FOLLOW_UP is accepted here because staff do book a follow-up
+     * straight from the calendar without a scribe proposal; the link to the
+     * originating visit is not accepted from a request body (see
+     * CreateAppointmentContext.followUpForId).
+     */
+    visitType: z.enum(['CONSULTATION', 'PROCEDURE', 'FOLLOW_UP']).optional(),
     /** Staff bookings (CTO-24): how the patient reached the clinic. */
     bookingSource: z.enum(['WALK_IN', 'PHONE']).optional(),
     /** Staff bookings: a prepay service is paid at the desk instead of online. */
